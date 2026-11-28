@@ -595,16 +595,17 @@ def _attachments(
     fetched = [e for e in events if e.get("event") == "attachment"]
     too_large = sum(1 for e in fetched if e.get("why") == "too_large")
     large = [e for e in fetched if e.get("large")]
+    # An expired session's one event stands for every file left, those over the cap among them.
+    waiting = sum(int(e.get("large_waiting") or 0) for e in fetched)
     large_brought = sum(1 for e in large if e.get("result") == "brought")
-    large_failed = sorted(
-        {str(e.get("why")) for e in large if e.get("result") != "brought" and e.get("why") != "too_large"}
-    )
-    large_missed = sum(1 for e in large if e.get("result") != "brought" and e.get("why") != "too_large")
+    missed = [e for e in large if e.get("result") != "brought" and e.get("why") != "too_large"]
+    large_missed = len(missed) + waiting
+    large_failed = sorted({str(e.get("why")) for e in missed} | ({"session_expired"} if waiting else set()))
     logged["attachments_pass"] = {
         "reason": end.get("reason"),
         "blocked": end.get("blocked", {}),
         "too_large": too_large,
-        "large": {"brought": large_brought, "not_brought": len(large) - large_brought},
+        "large": {"brought": large_brought, "not_brought": len(large) - large_brought + waiting},
     }
     placed = 0
     root = out.resolve()

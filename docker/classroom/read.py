@@ -43,7 +43,7 @@ outcome and stop code. No line carries the account or the password.
   holds a whole answer in memory, so on Drive's download path a HEAD comes first and a file it
   declares over `FETCH_MAX_BYTES` is never asked for by it (#300). Such a file is brought after
   every other one by Chrome's own download, which writes to disk as it comes: only the address the
-  HEAD answered for is let through the guard, once, in a tab of its own; the answer must be a
+  HEAD answered for is let through the guard, while a tab of its own opens it; the answer must be a
   download from that very address, of the declared length, before `LARGE_UNTIL_SECONDS` and never
   stalled; anything else is not brought, and the pass goes on. Over `LARGE_MAX_BYTES`, or a page,
   it is `too_large`. A HEAD with no length, or a Docs export (sent no HEAD), is still asked for whole
@@ -774,26 +774,40 @@ class NotAFile(Exception):
     """The large file's address loaded a page: no download started."""
 
 
-def downloaded(before: set[str]) -> tuple[bool, int]:
-    """Whether a download new since `before` has ended in `DOWNLOADS`, and the bytes written so far."""
-    ended, have = False, 0
+def downloaded(before: set[str], size: int) -> tuple[str | None, int]:
+    """How a download new since `before` stands in `DOWNLOADS`, and the most bytes any new one holds.
+
+    `ended`: one has ended with `size` bytes. `length`: one ended with another length and none is
+    still being written. Another download ending there while this one runs (one a tab started too
+    late to be waited for) is not taken for this one.
+    """
+    ended = other = running = False
+    have = 0
     for name in set(os.listdir(DOWNLOADS)) - before:
-        ended = ended or not name.endswith(".crdownload")
         with contextlib.suppress(OSError):  # renamed as it ends, between the listing and here
-            have = max(have, (DOWNLOADS / name).stat().st_size)
-    return ended, have
+            length = (DOWNLOADS / name).stat().st_size
+            have = max(have, length)
+            if name.endswith(".crdownload"):
+                running = True
+            elif length == size:
+                ended = True
+            else:
+                other = True
+    if ended:
+        return "ended", have
+    return ("length" if other and not running else None), have
 
 
 def wait_large(tab: Any, size: int, until: float, before: set[str]) -> str | None:
     """Wait for a large file's download to end on disk: None when it did, else why it was given up."""
     grown, still = -1, time.monotonic()
     while True:
-        ended, have = downloaded(before)
-        if ended:
+        state, have = downloaded(before, size)
+        if state == "ended":
             return None
-        now = time.monotonic()
-        if have > size:
+        if state == "length" or have > size:
             return "length"
+        now = time.monotonic()
         if have > grown:
             grown, still = have, now
         if now - still >= LARGE_STALL_SECONDS:
@@ -809,10 +823,11 @@ def bring_large(
     """Bring one file over `FETCH_MAX_BYTES` by Chrome's own download, straight to disk (#300).
 
     `url` is the address Drive's download path just answered a HEAD for, 200 with no redirect. Only it
-    is let through the guard, once, as the main frame of a tab of its own. The answer must start a
-    download (a page is no file), from that very address (one a server redirected to is dropped), and
-    end with exactly the declared length, before `until`, never `LARGE_STALL_SECONDS` without growing.
-    Whatever fails, the file is not brought, nothing of it is kept, and the pass goes on.
+    is let through the guard, as a main frame, while a tab of its own opens it. The answer must start
+    a download (a page is no file), from that very address (one a server redirected to is cancelled as
+    it starts), and end with exactly the declared length, before `until`, never `LARGE_STALL_SECONDS`
+    without growing. Whatever fails, the file is not brought, nothing of it is kept (every download
+    the tab started is cancelled and deleted), and the pass goes on.
     """
     item, attachment, name = (str(wanted[k]) for k in ("item", "attachment", "expected_name"))
     if size > LARGE_MAX_BYTES:
@@ -822,8 +837,10 @@ def bring_large(
     DOWNLOADS.mkdir(parents=True, exist_ok=True)
     before = set(os.listdir(DOWNLOADS))
     tab = page.context.new_page()
+    started_here: list[Any] = []  # every download the tab starts, even one too late to be waited for
     download: Any = None
     try:
+        tab.on("download", lambda each: started_here.append(each))
         guard.download_url = url
         try:
             with tab.expect_download(timeout=LARGE_START_MS) as started:
@@ -838,9 +855,7 @@ def bring_large(
             return "not_brought", "large_no_download", None
         finally:
             guard.download_url = None
-        why = wait_large(tab, size, until, before)
-        if why is None and download.url != url:
-            why = "large_redirect"
+        why = "large_redirect" if download.url != url else wait_large(tab, size, until, before)
         if why is None:
             try:
                 why = None if Path(download.path()).stat().st_size == size else "length"
@@ -855,11 +870,11 @@ def bring_large(
         os.replace(part, folder / name)
         return "brought", None, None
     finally:
-        if download is not None:
+        for each in {id(d): d for d in [*started_here, *([download] if download is not None else [])]}.values():
             with contextlib.suppress(Exception):
-                download.cancel()
+                each.cancel()
             with contextlib.suppress(Exception):
-                download.delete()
+                each.delete()
         with contextlib.suppress(Exception):
             tab.close()
 
@@ -974,7 +989,10 @@ def fetch(page: Any, guard: Guard, wanted: list[Any], out: Path, until: float) -
         if result == "expired":
             reason = "session_expired"
             counts["not_brought"] += len(wanted) - index + len(later)
-            emit({"event": "attachment", "result": "not_brought", "why": "session_expired"})
+            expired: dict[str, Any] = {"event": "attachment", "result": "not_brought", "why": "session_expired"}
+            if later:
+                expired["large_waiting"] = len(later)  # of the files it stands for, those over the cap
+            emit(expired)
             break
         counts[result] += 1
         event: dict[str, Any] = {"event": "attachment", "result": result, "why": why}
@@ -982,20 +1000,37 @@ def fetch(page: Any, guard: Guard, wanted: list[Any], out: Path, until: float) -
             event["host"] = host
         emit(event)
     for index, one in enumerate(later if reason is None else []):
+        brought_by: list[bool] = []
 
-        def bring(url: str, size: int, one: dict[str, Any] = one) -> tuple[str, str | None, str | None]:
+        def bring(
+            url: str, size: int, one: dict[str, Any] = one, brought_by: list[bool] = brought_by
+        ) -> tuple[str, str | None, str | None]:
+            brought_by.append(True)
             return bring_large(page, guard, one, url, size, out, until)
 
-        result, why, host = fetch_one(page, one, out, bring)
+        if time.monotonic() >= until:  # past the budget, not even asked for again
+            result, why, host = "not_brought", "large_time", None
+            brought_by.append(True)
+        else:
+            result, why, host = fetch_one(page, one, out, bring)
         if result == "expired":
             reason = "session_expired"
             counts["not_brought"] += len(later) - index
-            emit({"event": "attachment", "result": "not_brought", "why": "session_expired", "large": True})
+            emit(
+                {
+                    "event": "attachment",
+                    "result": "not_brought",
+                    "why": "session_expired",
+                    "large_waiting": len(later) - index,
+                }
+            )
             break
         if result == "large":  # not returned with `bring` given; never counted as brought
             result, why = "not_brought", "too_large"
         counts[result] += 1
-        event = {"event": "attachment", "result": result, "why": why, "large": True}
+        event = {"event": "attachment", "result": result, "why": why}
+        if brought_by:  # its download was tried (a file now small is brought as any other)
+            event["large"] = True
         if host is not None:
             event["host"] = host
         emit(event)

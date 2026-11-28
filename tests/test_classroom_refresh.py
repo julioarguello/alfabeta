@@ -719,6 +719,21 @@ def test_large_files_downloaded_or_not_are_counted_and_said(tmp_path: Path) -> N
     )
 
 
+def test_large_files_an_expired_session_left_are_counted(tmp_path: Path) -> None:
+    fetched = [{"event": "attachment", "result": "not_brought", "why": "session_expired", "large_waiting": 2}]
+    steps = FakeSteps(downloads=[_download("i1", "f1", "a.mp4"), _download("i2", "f2", "b.mp4")])
+    cfg = _cfg(tmp_path)
+    lines: list[str] = []
+    deps, _, _ = _deps(FakeContainer(OK, fetch_events=fetched), steps=steps)
+    deps = dataclasses.replace(deps, say=lines.append)
+    refresh.refresh(cfg, state.Lock(tmp_path / "home", cfg.data_dir), deps, None)
+    assert _log(cfg.data_dir)[-1]["attachments_pass"]["large"] == {"brought": 0, "not_brought": 2}
+    assert (
+        "⚠ attachments: 2 large not downloaded whole (session_expired); each is noted as not brought in its links file"
+        in lines
+    )
+
+
 def test_no_file_too_large_says_nothing_of_it(tmp_path: Path) -> None:
     steps = FakeSteps(downloads=[_download("i1", "f1", "a.pdf")])
     cfg = _cfg(tmp_path)

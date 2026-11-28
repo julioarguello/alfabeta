@@ -725,10 +725,12 @@ arrives.
   memory before it can be checked, so it is never sent a GET for a file over 64 MB: on Drive's download path a HEAD
   that declares the size keeps the GET from being sent. Such a file MUST wait until every other file is done, and
   is then brought by the read's Chrome downloading it to disk (#300): its warning, if any, confirmed again; only the
-  address the HEAD answered 200 for let through the guard, once, as the main frame of a tab of its own; a download
-  from that very address (a server's redirect is followed by Chrome itself, so the file it brings MUST be dropped),
+  address the HEAD answered 200 for let through the guard, as a main frame, while a tab of its own opens it; a
+  download from that very address (a server's redirect is followed by Chrome itself, so such a download MUST be
+  cancelled as it starts),
   of exactly the declared length, never two minutes without growing, ended before 38 minutes from the read's start
-  (the host kills it at 45). A file that fails any of these, is over 2 GB, or a page that large, is not brought
+  (the host kills it at 45; the seven minutes between also hold the last start and copy, not measured). A file that
+  fails any of these, is over 2 GB, or a page that large, is not brought
   (counted on the run's log line, said in its summary with why, noted «no traído»), and the pass goes on. A HEAD
   with no length, or a Docs export (sent no HEAD), is still asked for whole through the request context, and a body
   too big for the driver ends the pass (measured 2026-11-28 in the read's image under the 1536 MB floor: a 50 MB

@@ -33,7 +33,8 @@ too, which only Drive's download path may confirm. A HEAD on `/download` answers
 Drive's `attachment` disposition; `f-huge-hop` declares `HUGE` to a HEAD but its GET redirects to
 `f-huge`; `f-huge-inline` answers with no disposition (a page plays it); `f-huge-slow` sends half and
 stalls; `f-huge-short` sends less than it declares; `f-huge-other` comes whole but shorter than its
-HEAD declared; `f-huge-page` is a page of that size. `got` names each id a GET of `/download` asked
+HEAD declared; `f-huge-page` is a page of that size; `f-huge-expire` is large to its first HEAD and
+then answers as an expired session. `head_ids` names each id a HEAD asked for. `got` names each id a GET of `/download` asked
 for, `heads` each path a HEAD did.
 """
 
@@ -169,6 +170,7 @@ class FakeGoogle(http.server.ThreadingHTTPServer):
         self.served: list[str] = []
         self.got: list[str] = []
         self.heads: list[str] = []
+        self.head_ids: list[str] = []
         self.thread = threading.Thread(target=self.serve_forever, daemon=True)
 
     @property
@@ -264,6 +266,10 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             return self._send("", 302, "/download?id=f-huge&export=download&authuser=5")
         if file_id == "f-huge-inline":
             return self._send(HUGE, content_type="video/mp4")
+        if file_id == "f-huge-expire":  # large to its first HEAD; then the session is gone
+            if self.fake.head_ids.count(file_id) < 2:
+                return self._send(HUGE, content_type="video/mp4", disposition=True)
+            return self._send("", 302, f"{self.fake.origin}/v3/signin/identifier")
         if file_id == "f-huge-other":  # whole, but not the length its HEAD declared
             return self._send(
                 HUGE if self.command == "HEAD" else HUGE[:-1000], content_type="video/mp4", disposition=True
@@ -316,6 +322,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         self.fake.heads.append(url.path)
         if url.path == "/download":
             query = parse_qs(url.query)
+            self.fake.head_ids.append(query.get("id", [""])[0])
             return self._attachment(query.get("id", [""])[0], query)
         return self._send("", 405)
 
