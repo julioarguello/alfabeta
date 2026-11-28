@@ -688,6 +688,7 @@ def test_an_expired_session_counts_a_large_file_waiting_its_turn(tmp_path: Path)
     end, events, fake = _fetch(tmp_path, wanted, FETCH_MAX_BYTES=10_000)
     assert end["reason"] == "session_expired"
     assert end["attachments"] == {"brought": 0, "not_brought": 3, "refused": 0}, end
+    assert _attachment_events(events) == [{"result": "not_brought", "why": "session_expired"}]
     assert "f-huge" not in fake.got
 
 
