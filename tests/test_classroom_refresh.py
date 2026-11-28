@@ -694,6 +694,31 @@ def test_a_file_too_large_to_bring_is_counted_and_said(tmp_path: Path) -> None:
     assert _log(cfg.data_dir)[-1]["attachments_pass"]["too_large"] == 1
 
 
+def test_large_files_downloaded_or_not_are_counted_and_said(tmp_path: Path) -> None:
+    # #300: the read's Chrome downloads a file over the in-memory cap; one that does not come whole is
+    # said with why, never silent.
+    fetched = [
+        {"event": "attachment", "result": "brought", "why": None, "large": True},
+        {"event": "attachment", "result": "not_brought", "why": "large_stalled", "large": True},
+        {"event": "attachment", "result": "not_brought", "why": "too_large", "large": True},
+        {"event": "attachment", "result": "brought", "why": None},
+    ]
+    names = [("i1", "f1", "a.mp4"), ("i2", "f2", "b.mp4"), ("i3", "f3", "c.mp4"), ("i4", "f4", "d.pdf")]
+    steps = FakeSteps(downloads=[_download(*n) for n in names])
+    cfg = _cfg(tmp_path)
+    lines: list[str] = []
+    deps, _, _ = _deps(FakeContainer(OK, fetch_events=fetched), steps=steps)
+    deps = dataclasses.replace(deps, say=lines.append)
+    refresh.refresh(cfg, state.Lock(tmp_path / "home", cfg.data_dir), deps, None)
+    logged = _log(cfg.data_dir)[-1]["attachments_pass"]
+    assert logged["large"] == {"brought": 1, "not_brought": 2} and logged["too_large"] == 1
+    assert "✓ attachments: 1 of them large, downloaded to disk (#300)" in lines
+    assert (
+        "⚠ attachments: 1 large not downloaded whole (large_stalled); each is noted as not brought in its links file"
+        in lines
+    )
+
+
 def test_no_file_too_large_says_nothing_of_it(tmp_path: Path) -> None:
     steps = FakeSteps(downloads=[_download("i1", "f1", "a.pdf")])
     cfg = _cfg(tmp_path)
@@ -702,7 +727,8 @@ def test_no_file_too_large_says_nothing_of_it(tmp_path: Path) -> None:
     deps = dataclasses.replace(deps, say=lines.append)
     refresh.refresh(cfg, state.Lock(tmp_path / "home", cfg.data_dir), deps, None)
     assert _log(cfg.data_dir)[-1]["attachments_pass"]["too_large"] == 0
-    assert not [line for line in lines if "too large" in line]
+    assert _log(cfg.data_dir)[-1]["attachments_pass"]["large"] == {"brought": 0, "not_brought": 0}
+    assert not [line for line in lines if "too large" in line or "large" in line]
 
 
 def test_a_symlinked_folder_in_out_moves_nothing(tmp_path: Path) -> None:

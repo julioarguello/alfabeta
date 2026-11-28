@@ -589,13 +589,22 @@ def _attachments(
         request.clear()
         hosts = {str(e.get("host")) for e in events if e.get("event") == "attachment" and e.get("host")}
         logged["refused_hosts"] = sorted(hosts)
-    # A file over the read's in-memory cap is never brought until it can be streamed to disk (#300):
-    # counted on the log line and in the summary, and apply notes it «no traído» as any file not brought.
-    too_large = sum(1 for e in events if e.get("event") == "attachment" and e.get("why") == "too_large")
+    # A file over the read's in-memory cap is downloaded to disk by the read's Chrome, last (#300); one
+    # that does not come whole, or is too large even for that, is counted on the log line and in the
+    # summary, and apply notes it «no traído» as any file not brought.
+    fetched = [e for e in events if e.get("event") == "attachment"]
+    too_large = sum(1 for e in fetched if e.get("why") == "too_large")
+    large = [e for e in fetched if e.get("large")]
+    large_brought = sum(1 for e in large if e.get("result") == "brought")
+    large_failed = sorted(
+        {str(e.get("why")) for e in large if e.get("result") != "brought" and e.get("why") != "too_large"}
+    )
+    large_missed = sum(1 for e in large if e.get("result") != "brought" and e.get("why") != "too_large")
     logged["attachments_pass"] = {
         "reason": end.get("reason"),
         "blocked": end.get("blocked", {}),
         "too_large": too_large,
+        "large": {"brought": large_brought, "not_brought": len(large) - large_brought},
     }
     placed = 0
     root = out.resolve()
@@ -617,6 +626,14 @@ def _attachments(
     refused = int(end.get("attachments", {}).get("refused", 0))
     counts = {"brought": placed, "not_brought": len(wanted) - placed - refused, "refused": refused}
     _say(deps, f"{OK} attachments: {placed} brought, {counts['not_brought']} not brought, {refused} refused")
+    if large_brought:
+        _say(deps, f"{OK} attachments: {large_brought} of them large, downloaded to disk (#300)")
+    if large_missed:
+        _say(
+            deps,
+            f"{WARN} attachments: {large_missed} large not downloaded whole ({', '.join(large_failed)}); "
+            "each is noted as not brought in its links file",
+        )
     if too_large:
         _say(
             deps,
