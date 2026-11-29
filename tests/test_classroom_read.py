@@ -40,6 +40,7 @@ def _load(fake: FakeGoogle, tmp_path: Path, only: frozenset[str]) -> tuple[Any, 
     module.EXTRACTOR = ROOT / "skills" / "classroom-sync" / "scripts" / "extract.js"
     module.PROFILE = tmp_path / "profile"
     module.OUT = tmp_path / "out"
+    module.DOWNLOADS = tmp_path / "downloads"
     module.CHANNEL = None
     module.IGNORE_DEFAULT_ARGS = []
     module.PACE = 0.0
@@ -556,28 +557,170 @@ def test_a_body_over_the_limit_is_not_brought(tmp_path: Path) -> None:
         _want("i2", "f-nolen", "b.pdf"),
         _want("i3", "doc-1", "c.pdf", "{docs}/document/d/doc-1/export?format=pdf&authuser=5"),
     ]
-    end, events, _ = _fetch(tmp_path, wanted, FETCH_MAX_BYTES=5)
+    end, events, _ = _fetch(tmp_path, wanted, FETCH_MAX_BYTES=5, LARGE_MAX_BYTES=5)
     assert end["attachments"]["not_brought"] == 3
     assert [e["why"] for e in events if e["event"] == "attachment"] == ["too_large"] * 3
     assert not (tmp_path / "out" / "inbox").exists() or not list((tmp_path / "out" / "inbox").rglob("*.pdf"))
 
 
-def test_a_file_drive_declares_over_the_limit_is_never_asked_for(tmp_path: Path) -> None:
-    # #300: the request context would hold the whole answer before any check, so the HEAD decides.
+def _attachment_events(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [{k: v for k, v in e.items() if k != "event"} for e in events if e["event"] == "attachment"]
+
+
+def _left_nothing(tmp_path: Path, item: str, file_id: str) -> None:
+    assert not (tmp_path / "out" / "inbox" / f"{item}__{file_id}").exists()
+    assert not list((tmp_path / "out" / "inbox").glob(".part-*")) if (tmp_path / "out" / "inbox").exists() else True
+
+
+def test_a_file_drive_declares_over_the_limit_is_brought_by_a_download_after_the_others(tmp_path: Path) -> None:
+    # #300: the request context would hold the whole answer before any check, so it never GETs a file
+    # the HEAD declares over its cap; Chrome's own download writes it to disk, after every other file.
     wanted = [_want("i1", "f-huge", "clase.mp4"), _want("i2", "f-pdf", "a.pdf")]
     end, events, fake = _fetch(tmp_path, wanted, FETCH_MAX_BYTES=10_000)
-    assert end["attachments"] == {"brought": 1, "not_brought": 1, "refused": 0}, end
-    assert [e["why"] for e in events if e["event"] == "attachment"] == ["too_large", None]
-    assert fake.got == ["f-pdf"]
-    assert not _inbox(tmp_path, "i1", "f-huge", "clase.mp4").exists()
+    assert end["outcome"] == "ok" and end["attachments"] == {"brought": 2, "not_brought": 0, "refused": 0}, end
+    assert _attachment_events(events) == [
+        {"result": "brought", "why": None},
+        {"result": "brought", "why": None, "large": True},
+    ]
+    assert fake.got == ["f-pdf", "f-huge"]  # the second is Chrome's, last
+    assert _inbox(tmp_path, "i1", "f-huge", "clase.mp4").read_bytes() == HUGE
+    assert not list((tmp_path / "downloads").iterdir())  # Chrome's copy is not kept
+    assert not end["blocked"].get("downloads") and not end["blocked"].get("redirects"), end
 
 
-def test_a_file_behind_the_warning_declared_over_the_limit_is_never_asked_for(tmp_path: Path) -> None:
-    # The warning page is asked for; the confirmed address only HEADed.
+def test_a_large_file_behind_the_warning_is_confirmed_again_and_downloaded(tmp_path: Path) -> None:
+    # The warning is asked for again when its turn comes (its confirmation is not kept), and the
+    # confirmed address is the one Chrome loads.
     end, events, fake = _fetch(tmp_path, [_want("i1", "f-scan-huge", "clase.mp4")], FETCH_MAX_BYTES=10_000)
+    assert end["attachments"] == {"brought": 1, "not_brought": 0, "refused": 0}, end
+    assert fake.got == ["f-scan-huge"] * 3
+    assert _inbox(tmp_path, "i1", "f-scan-huge", "clase.mp4").read_bytes() == HUGE
+    assert SCAN_TOKEN not in json.dumps(events) + json.dumps(end)
+
+
+@pytest.mark.parametrize(
+    ("file_id", "constants", "large"),
+    [
+        ("f-huge", {"LARGE_MAX_BYTES": 10_000}, True),  # over what is downloaded at all
+        ("f-huge-page", {}, False),  # a page that large is not read for anything
+    ],
+)
+def test_a_file_too_large_even_to_download_is_never_asked_for(
+    tmp_path: Path, file_id: str, constants: dict[str, Any], large: bool
+) -> None:
+    end, events, fake = _fetch(tmp_path, [_want("i1", file_id, "clase.mp4")], FETCH_MAX_BYTES=10_000, **constants)
     assert end["attachments"] == {"brought": 0, "not_brought": 1, "refused": 0}, end
-    assert [e["why"] for e in events if e["event"] == "attachment"] == ["too_large"]
-    assert fake.got == ["f-scan-huge"]
+    expected: dict[str, Any] = {"result": "not_brought", "why": "too_large"} | ({"large": True} if large else {})
+    assert _attachment_events(events) == [expected]
+    assert fake.got == []
+
+
+def test_the_guard_lets_through_only_the_large_file_s_own_address() -> None:
+    module = _production()
+    guard = module.Guard()
+
+    class Frame:
+        parent_frame: Any = None
+
+    class Request:
+        def __init__(self, url: str, kind: str = "document") -> None:
+            self.url, self.resource_type, self.frame = url, kind, Frame()
+
+    class Route:
+        def __init__(self) -> None:
+            self.done = ""
+
+        def continue_(self) -> None:
+            self.done = "continued"
+
+        def abort(self) -> None:
+            self.done = "aborted"
+
+    address = "https://drive.usercontent.google.com/download?id=f1&export=download&confirm=t"
+    cases = [(None, address, "aborted"), (address, address, "continued"), (address, address + "&x=1", "aborted")]
+    for allowed, url, done in cases:
+        guard.download_url = allowed
+        route = Route()
+        guard.route(route, Request(url))
+        assert route.done == done, (allowed, url)
+    route = Route()
+    guard.route(route, Request(address, "image"))  # the one address, but not as the tab's page
+    assert route.done == "aborted"
+    inner = Request(address)
+    inner.frame.parent_frame = Frame()  # nor in a frame
+    route = Route()
+    guard.route(route, inner)
+    assert route.done == "aborted"
+
+
+@pytest.mark.parametrize(
+    ("file_id", "constants", "whys"),
+    [
+        # a server's redirect is followed by Chrome itself: the file it brings is dropped, and counted
+        ("f-huge-hop", {}, {"large_redirect"}),
+        # no download: Chrome would play it in a page
+        ("f-huge-inline", {"LARGE_START_MS": 5_000}, {"large_no_download"}),
+        ("f-huge-slow", {"LARGE_STALL_SECONDS": 1, "LARGE_UNTIL_SECONDS": 30}, {"large_stalled"}),
+        (
+            "f-huge-short",
+            {"LARGE_STALL_SECONDS": 1, "LARGE_UNTIL_SECONDS": 30},
+            {"large_stalled", "large_failed", "length"},
+        ),
+        ("f-huge-other", {}, {"length"}),
+        ("f-huge", {"LARGE_UNTIL_SECONDS": 0}, {"large_time"}),
+    ],
+)
+def test_a_large_file_that_does_not_download_whole_is_not_brought_and_the_pass_goes_on(
+    tmp_path: Path, file_id: str, constants: dict[str, Any], whys: set[str]
+) -> None:
+    wanted = [_want("i1", file_id, "clase.mp4"), _want("i2", "f-pdf", "a.pdf")]
+    end, events, fake = _fetch(tmp_path, wanted, FETCH_MAX_BYTES=10_000, **constants)
+    assert end["outcome"] == "ok" and end["attachments"] == {"brought": 1, "not_brought": 1, "refused": 0}, end
+    large = [e for e in _attachment_events(events) if e.get("large")]
+    assert len(large) == 1 and large[0]["result"] == "not_brought" and large[0]["why"] in whys, events
+    _left_nothing(tmp_path, "i1", file_id)
+    assert not list((tmp_path / "downloads").iterdir())
+    if file_id == "f-huge-hop":
+        # Chrome went where the server sent it (the fake's hosts are both sign-in hosts, so the guard's
+        # redirect count does not see it here): the event's `why` says so, and nothing of it is kept.
+        assert fake.got == ["f-pdf", "f-huge-hop", "f-huge"]
+    if file_id == "f-huge":  # past the budget it is not even asked for again
+        assert fake.got == ["f-pdf"] and fake.head_ids.count("f-huge") == 1
+
+
+def test_two_large_files_one_failing_the_other_is_still_brought(tmp_path: Path) -> None:
+    wanted = [_want("i1", "f-huge-slow", "a.mp4"), _want("i2", "f-huge", "b.mp4"), _want("i3", "f-pdf", "c.pdf")]
+    end, events, _ = _fetch(tmp_path, wanted, FETCH_MAX_BYTES=10_000, LARGE_STALL_SECONDS=1, LARGE_UNTIL_SECONDS=60)
+    assert end["attachments"] == {"brought": 2, "not_brought": 1, "refused": 0}, end
+    assert _attachment_events(events) == [
+        {"result": "brought", "why": None},
+        {"result": "not_brought", "why": "large_stalled", "large": True},
+        {"result": "brought", "why": None, "large": True},
+    ]
+    assert _inbox(tmp_path, "i2", "f-huge", "b.mp4").read_bytes() == HUGE
+    _left_nothing(tmp_path, "i1", "f-huge-slow")
+    assert not list((tmp_path / "downloads").iterdir())
+
+
+def test_a_session_that_expires_among_the_large_files_counts_them_all(tmp_path: Path) -> None:
+    wanted = [_want("i1", "f-huge-expire", "a.mp4"), _want("i2", "f-huge", "b.mp4"), _want("i3", "f-pdf", "c.pdf")]
+    end, events, fake = _fetch(tmp_path, wanted, FETCH_MAX_BYTES=10_000)
+    assert end["reason"] == "session_expired"
+    assert end["attachments"] == {"brought": 1, "not_brought": 2, "refused": 0}, end
+    assert _attachment_events(events) == [
+        {"result": "brought", "why": None},
+        {"result": "not_brought", "why": "session_expired", "large_waiting": 2},
+    ]
+    assert "f-huge" not in fake.got
+
+
+def test_an_expired_session_counts_a_large_file_waiting_its_turn(tmp_path: Path) -> None:
+    wanted = [_want("i1", "f-huge", "clase.mp4"), _want("i2", "f-signin", "a.pdf"), _want("i3", "f-pdf", "b.pdf")]
+    end, events, fake = _fetch(tmp_path, wanted, FETCH_MAX_BYTES=10_000)
+    assert end["reason"] == "session_expired"
+    assert end["attachments"] == {"brought": 0, "not_brought": 3, "refused": 0}, end
+    assert _attachment_events(events) == [{"result": "not_brought", "why": "session_expired", "large_waiting": 1}]
+    assert "f-huge" not in fake.got
 
 
 def test_a_file_under_the_limit_is_brought_after_its_head(tmp_path: Path) -> None:

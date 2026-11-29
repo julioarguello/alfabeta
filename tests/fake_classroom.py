@@ -29,18 +29,25 @@ input twice, `f-scan-post` a POST form, `f-scan-view` `export=view`, `f-scan-ext
 measured, `f-scan-big` a page over the read's cap. Every one but `f-scan-loop` answers the PDF to a
 confirmation, so a guard missing is a file brought. On the Docs export route `f-scan` answers the warning
 too, which only Drive's download path may confirm. A HEAD on `/download` answers as its GET, with no body
-(#300): `f-huge` is a file of `HUGE` bytes, `f-scan-huge` one behind the warning; `got` names each
-id a GET of `/download` asked for, `heads` each path a HEAD did.
+(#300): `f-huge` is a file of `HUGE` bytes, `f-scan-huge` one behind the warning, both answered with
+Drive's `attachment` disposition; `f-huge-hop` declares `HUGE` to a HEAD but its GET redirects to
+`f-huge`; `f-huge-inline` answers with no disposition (a page plays it); `f-huge-slow` sends half and
+stalls; `f-huge-short` sends less than it declares; `f-huge-other` comes whole but shorter than its
+HEAD declared; `f-huge-page` is a page of that size; `f-huge-expire` is large to its first HEAD and
+then answers as an expired session. `head_ids` names each id a HEAD asked for. `got` names each id a GET of `/download` asked
+for, `heads` each path a HEAD did.
 """
 
 from __future__ import annotations
 
 import base64
+import contextlib
 import gzip
 import http.server
 import json
 import re
 import threading
+import time
 from pathlib import Path
 from typing import Any, cast
 from urllib.parse import parse_qs, quote, urlsplit
@@ -163,6 +170,7 @@ class FakeGoogle(http.server.ThreadingHTTPServer):
         self.served: list[str] = []
         self.got: list[str] = []
         self.heads: list[str] = []
+        self.head_ids: list[str] = []
         self.thread = threading.Thread(target=self.serve_forever, daemon=True)
 
     @property
@@ -199,6 +207,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         content_type: str = "text/html; charset=utf-8",
         encoding: str | None = None,
         length: bool = True,
+        disposition: bool = False,
     ) -> None:
         self.send_response(code)
         if encoding:
@@ -208,6 +217,8 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         if cookie:
             self.send_header("Set-Cookie", cookie)
         self.send_header("Content-Type", content_type)
+        if disposition:
+            self.send_header("Content-Disposition", 'attachment; filename="video.mp4"')
         if length:
             self.send_header("Content-Length", str(len(body.encode() if isinstance(body, str) else body)))
         self.end_headers()
@@ -220,7 +231,9 @@ class _Handler(http.server.BaseHTTPRequestHandler):
     def _scan_warning(self, file_id: str, query: dict[str, list[str]]) -> None:
         confirmed = {k: query.get(k, [""])[0] for k in ("confirm", "uuid", "at")}
         if file_id != "f-scan-loop" and confirmed == {"confirm": "t", "uuid": "uuid-synth-1", "at": SCAN_TOKEN}:
-            return self._send(HUGE if file_id == "f-scan-huge" else PDF, content_type="application/pdf")
+            if file_id == "f-scan-huge":
+                return self._send(HUGE, content_type="video/mp4", disposition=True)
+            return self._send(PDF, content_type="application/pdf")
         action = "http://third.invalid/download" if file_id == "f-scan-away" else f"{self.fake.other_origin}/download"
         named = "f-pdf" if file_id == "f-scan-other" else file_id
         page = SCAN_WARNING.format(action=action, file_id=named, token=SCAN_TOKEN)
@@ -246,7 +259,25 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         if file_id in ("f-pdf", "doc-1"):
             return self._send(PDF, content_type="application/pdf")
         if file_id == "f-huge":
+            return self._send(HUGE, content_type="video/mp4", disposition=True)
+        if file_id == "f-huge-hop":
+            if self.command == "HEAD":
+                return self._send(HUGE, content_type="video/mp4", disposition=True)
+            return self._send("", 302, "/download?id=f-huge&export=download&authuser=5")
+        if file_id == "f-huge-inline":
             return self._send(HUGE, content_type="video/mp4")
+        if file_id == "f-huge-expire":  # large to its first HEAD; then the session is gone
+            if self.fake.head_ids.count(file_id) < 2:
+                return self._send(HUGE, content_type="video/mp4", disposition=True)
+            return self._send("", 302, f"{self.fake.origin}/v3/signin/identifier")
+        if file_id == "f-huge-other":  # whole, but not the length its HEAD declared
+            return self._send(
+                HUGE if self.command == "HEAD" else HUGE[:-1000], content_type="video/mp4", disposition=True
+            )
+        if file_id == "f-huge-page":
+            return self._send(b"<html>" + HUGE, content_type="text/html")
+        if file_id in ("f-huge-slow", "f-huge-short"):
+            return self._partial(stall=file_id == "f-huge-slow")
         if file_id == "f-hop":
             return self._send("", 302, "/download?id=f-pdf&export=download&authuser=5")
         if file_id == "f-gzip":
@@ -267,11 +298,31 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             return self._scan_warning(file_id, query or {})
         return self._send("no", 404)
 
+    def _partial(self, stall: bool) -> None:
+        """Declares `HUGE` and sends half: then stalls (until the client goes) or closes."""
+        self.send_response(200)
+        self.send_header("Content-Type", "video/mp4")
+        self.send_header("Content-Disposition", 'attachment; filename="video.mp4"')
+        self.send_header("Content-Length", str(len(HUGE)))
+        self.end_headers()
+        if self.command == "HEAD":
+            return
+        self.wfile.write(HUGE[: len(HUGE) // 2])
+        self.wfile.flush()
+        if stall:
+            with contextlib.suppress(OSError):
+                for _ in range(100):
+                    time.sleep(0.1)
+                    self.wfile.write(b"")
+                    self.wfile.flush()
+        self.close_connection = True
+
     def do_HEAD(self) -> None:
         url = urlsplit(self.path)
         self.fake.heads.append(url.path)
         if url.path == "/download":
             query = parse_qs(url.query)
+            self.fake.head_ids.append(query.get("id", [""])[0])
             return self._attachment(query.get("id", [""])[0], query)
         return self._send("", 405)
 

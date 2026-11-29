@@ -41,8 +41,13 @@ outcome and stop code. No line carries the account or the password.
   only for the same attachment id, at an address built from the form's hidden inputs (#298). Any
   other HTML page, a wrong length or an oversized body is not a file: not brought. The request context
   holds a whole answer in memory, so on Drive's download path a HEAD comes first and a file it
-  declares over `FETCH_MAX_BYTES` is never asked for (`too_large`, #300). A HEAD with no length, or
-  a Docs export (sent no HEAD), is still asked for whole: streaming to disk stays open in #300.
+  declares over `FETCH_MAX_BYTES` is never asked for by it (#300). Such a file is brought after
+  every other one by Chrome's own download, which writes to disk as it comes: only the address the
+  HEAD answered for is let through the guard, while a tab of its own opens it; the answer must be a
+  download from that very address, of the declared length, before `LARGE_UNTIL_SECONDS` and never
+  stalled; anything else is not brought, and the pass goes on. Over `LARGE_MAX_BYTES`, or a page,
+  it is `too_large`. A HEAD with no length, or a Docs export (sent no HEAD), is still asked for whole
+  through the request context, under its cap.
 
 The tests run this module directly with Playwright's Chromium against a local fake, setting the
 host constants below in the module object; nothing here reads them from the environment.
@@ -50,6 +55,7 @@ host constants below in the module object; nothing here reads them from the envi
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -95,6 +101,18 @@ FETCH_MAX_HOPS = 5
 # Drive's download path a HEAD learns its size before the GET is sent.
 FETCH_MAX_BYTES = 64 * 1024 * 1024
 FETCH_TIMEOUT_MS = 120_000
+# Such a file is brought by Chrome's own download instead (#300): measured 2026-11-28 in this image under
+# the same limit, a 640 MB download held 570 MB of anonymous memory, Chrome's own before it began (516 MB),
+# while 16 MB ranges through the request context kept every one and reached the limit. Chrome writes it
+# here, as `<guid>.crdownload` until it ends; the tests set it to their own folder.
+DOWNLOADS = Path("/tmp/downloads")
+LARGE_MAX_BYTES = 2 * 1024 * 1024 * 1024
+# How long the address may take to start a download, and how long a download may go without growing.
+LARGE_START_MS = 60_000
+LARGE_STALL_SECONDS = 120
+# The host kills a read at 45 minutes (`RUN_TIMEOUT_SECONDS`): past this, from the read's start, no large
+# download starts or goes on, so the end event is always written.
+LARGE_UNTIL_SECONDS = 38 * 60
 # Drive's virus-scan warning is a small page (about 2.7 KB, S10h 2026-11-27): a bigger one is not read for its form.
 SCAN_WARNING_MAX_BYTES = 64 * 1024
 # The warning form's hidden inputs as measured (S10h), and Drive's `resourcekey` for a file shared by link:
@@ -274,6 +292,8 @@ class Guard:
         self.blocked: dict[str, int] = {}
         self.breached = False
         self.signin_loads: set[tuple[str, str, bool, str, bool]] = set()
+        # The one address a large file's download may load, while its tab opens it (#300).
+        self.download_url: str | None = None
 
     def note_signin_load(self, url: str, main_frame: bool, via: str, allowed: bool) -> None:
         """While signing in, each document load once, what narrowing needs (T017).
@@ -318,6 +338,14 @@ class Guard:
 
     def route(self, route: Any, request: Any) -> None:
         """Playwright's route handler: abort and count what the guard refuses."""
+        if (
+            self.download_url is not None
+            and request.url == self.download_url
+            and request.resource_type == "document"
+            and request.frame.parent_frame is None
+        ):
+            route.continue_()
+            return
         parts = urlsplit(request.url)
         host = parts.hostname or ""
         if request.resource_type == "document":
@@ -722,26 +750,141 @@ def scan_confirmation(response: Any, current: str, attachment: str) -> str | Non
     return f"{DRIVE_DOWNLOAD}?{urlencode(form.values)}"
 
 
-def declared_too_large(page: Any, current: str) -> bool:
-    """Whether Drive's download path declares, to a HEAD, a file over `FETCH_MAX_BYTES` (#300).
+def head_length(page: Any, current: str) -> tuple[int | None, bool]:
+    """What Drive's download path declares to a HEAD (#300): the length, and whether it is a page.
 
-    Measured on a confirmed address (S10h, 2026-11-27: 200 with the file's Content-Length). An answer
-    with no length says nothing, and the GET is sent as before. Any other host is sent no HEAD: none
-    was measured there.
+    Measured on a confirmed address (S10h, 2026-11-27: 200 with the file's Content-Length). Only a 200
+    declares: a redirect or any other status says nothing, nor does an answer with no length, and the
+    GET is sent as before. Any other host is sent no HEAD: none was measured there.
     """
     here = urlsplit(current)
     if f"{here.scheme}://{here.netloc}{here.path}" != DRIVE_DOWNLOAD:
-        return False
+        return None, False
     head = page.request.fetch(
         current, method="HEAD", max_redirects=0, timeout=FETCH_TIMEOUT_MS, fail_on_status_code=False
     )
-    declared = head.headers.get("content-length", "")
+    length = head.headers.get("content-length", "")
+    html = head.headers.get("content-type", "").split(";")[0].strip().lower() == "text/html"
+    status = head.status
     head.dispose()
-    return declared.isdigit() and int(declared) > FETCH_MAX_BYTES
+    return (int(length) if status == 200 and length.isdigit() else None), html
 
 
-def fetch_one(page: Any, wanted: dict[str, Any], out: Path) -> tuple[str, str | None, str | None]:
-    """Fetch one listed attachment: (`brought`|`not_brought`|`refused`|`expired`, why, refused host)."""
+class NotAFile(Exception):
+    """The large file's address loaded a page: no download started."""
+
+
+def downloaded(before: set[str], size: int) -> tuple[str | None, int]:
+    """How a download new since `before` stands in `DOWNLOADS`, and the most bytes any new one holds.
+
+    `ended`: one has ended with `size` bytes. `length`: one ended with another length and none is
+    still being written. Another download ending there while this one runs (one a tab started too
+    late to be waited for) is not taken for this one.
+    """
+    ended = other = running = False
+    have = 0
+    for name in set(os.listdir(DOWNLOADS)) - before:
+        with contextlib.suppress(OSError):  # renamed as it ends, between the listing and here
+            length = (DOWNLOADS / name).stat().st_size
+            have = max(have, length)
+            if name.endswith(".crdownload"):
+                running = True
+            elif length == size:
+                ended = True
+            else:
+                other = True
+    if ended:
+        return "ended", have
+    return ("length" if other and not running else None), have
+
+
+def wait_large(tab: Any, size: int, until: float, before: set[str]) -> str | None:
+    """Wait for a large file's download to end on disk: None when it did, else why it was given up."""
+    grown, still = -1, time.monotonic()
+    while True:
+        state, have = downloaded(before, size)
+        if state == "ended":
+            return None
+        if state == "length" or have > size:
+            return "length"
+        now = time.monotonic()
+        if have > grown:
+            grown, still = have, now
+        if now - still >= LARGE_STALL_SECONDS:
+            return "large_stalled"
+        if now >= until:
+            return "large_time"
+        tab.wait_for_timeout(500)
+
+
+def bring_large(
+    page: Any, guard: Guard, wanted: dict[str, Any], url: str, size: int, out: Path, until: float
+) -> tuple[str, str | None, str | None]:
+    """Bring one file over `FETCH_MAX_BYTES` by Chrome's own download, straight to disk (#300).
+
+    `url` is the address Drive's download path just answered a HEAD for, 200 with no redirect. Only it
+    is let through the guard, as a main frame, while a tab of its own opens it. The answer must start
+    a download (a page is no file), from that very address (one a server redirected to is cancelled as
+    it starts), and end with exactly the declared length, before `until`, never `LARGE_STALL_SECONDS`
+    without growing. Whatever fails, the file is not brought, nothing of it is kept (every download
+    the tab started is cancelled and deleted), and the pass goes on.
+    """
+    item, attachment, name = (str(wanted[k]) for k in ("item", "attachment", "expected_name"))
+    if size > LARGE_MAX_BYTES:
+        return "not_brought", "too_large", None
+    if time.monotonic() >= until:
+        return "not_brought", "large_time", None
+    DOWNLOADS.mkdir(parents=True, exist_ok=True)
+    before = set(os.listdir(DOWNLOADS))
+    tab = page.context.new_page()
+    started_here: list[Any] = []  # every download the tab starts, even one too late to be waited for
+    download: Any = None
+    try:
+        tab.on("download", lambda each: started_here.append(each))
+        guard.download_url = url
+        try:
+            with tab.expect_download(timeout=LARGE_START_MS) as started:
+                try:
+                    tab.goto(url, timeout=LARGE_START_MS)
+                except Exception:
+                    pass  # a download ends the navigation with an error; whether one began is told next
+                else:
+                    raise NotAFile
+            download = started.value
+        except Exception:
+            return "not_brought", "large_no_download", None
+        finally:
+            guard.download_url = None
+        why = "large_redirect" if download.url != url else wait_large(tab, size, until, before)
+        if why is None:
+            try:
+                why = None if Path(download.path()).stat().st_size == size else "length"
+            except Exception:
+                why = "large_failed"
+        if why is not None:
+            return "not_brought", why, None
+        folder = out / "inbox" / f"{item}__{attachment}"
+        folder.mkdir(parents=True, exist_ok=True)
+        part = out / "inbox" / f".part-{item}__{attachment}"  # beside the folders, as fetch_one writes
+        download.save_as(part)
+        os.replace(part, folder / name)
+        return "brought", None, None
+    finally:
+        for each in {id(d): d for d in [*started_here, *([download] if download is not None else [])]}.values():
+            with contextlib.suppress(Exception):
+                each.cancel()
+            with contextlib.suppress(Exception):
+                each.delete()
+        with contextlib.suppress(Exception):
+            tab.close()
+
+
+def fetch_one(page: Any, wanted: dict[str, Any], out: Path, large: Any = None) -> tuple[str, str | None, str | None]:
+    """Fetch one listed attachment: (`brought`|`not_brought`|`refused`|`expired`, why, refused host).
+
+    A file Drive declares over `FETCH_MAX_BYTES` is `large` with no `large` given; with it, that
+    function brings it, given the address and the declared length (#300).
+    """
     item, attachment, url, name = (wanted.get(k) for k in ("item", "attachment", "url", "expected_name"))
     if not (isinstance(item, str) and SAFE_ID.match(item) and isinstance(attachment, str) and safe_name(name)):
         return "refused", "name", None
@@ -753,8 +896,13 @@ def fetch_one(page: Any, wanted: dict[str, Any], out: Path) -> tuple[str, str | 
     confirmed = False  # the one confirmation of Drive's virus-scan warning sent (#298)
     for _ in range(FETCH_MAX_HOPS + 1):
         try:
-            if declared_too_large(page, current):
-                return "not_brought", "too_large", None
+            size, html = head_length(page, current)
+            if size is not None and size > FETCH_MAX_BYTES:
+                if html:  # a page that large is not read for anything
+                    return "not_brought", "too_large", None
+                if large is None:
+                    return "large", None, None
+                return large(current, size)
             response = page.request.get(current, max_redirects=0, timeout=FETCH_TIMEOUT_MS, fail_on_status_code=False)
         except Exception:
             return "not_brought", "error", None
@@ -822,19 +970,67 @@ def fetch_one(page: Any, wanted: dict[str, Any], out: Path) -> tuple[str, str | 
     return "not_brought", "redirect", None
 
 
-def fetch(page: Any, wanted: list[Any], out: Path) -> dict[str, Any]:
-    """The attachments pass: each listed attachment once, never retried; an expired session ends it."""
+def fetch(page: Any, guard: Guard, wanted: list[Any], out: Path, until: float) -> dict[str, Any]:
+    """The attachments pass: each listed attachment once, never retried; an expired session ends it.
+
+    A file over `FETCH_MAX_BYTES` waits until every other one is done, then is asked for again from
+    its listed address (a warning's confirmation is not kept that long) and brought to disk (#300):
+    its event says `large`.
+    """
     counts = {"brought": 0, "not_brought": 0, "refused": 0}
     reason = None
+    later: list[dict[str, Any]] = []
     for index, entry in enumerate(wanted):
-        result, why, host = fetch_one(page, entry if isinstance(entry, dict) else {}, out)
+        one = entry if isinstance(entry, dict) else {}
+        result, why, host = fetch_one(page, one, out)
+        if result == "large":
+            later.append(one)
+            continue
         if result == "expired":
             reason = "session_expired"
-            counts["not_brought"] += len(wanted) - index
-            emit({"event": "attachment", "result": "not_brought", "why": "session_expired"})
+            counts["not_brought"] += len(wanted) - index + len(later)
+            expired: dict[str, Any] = {"event": "attachment", "result": "not_brought", "why": "session_expired"}
+            if later:
+                expired["large_waiting"] = len(later)  # of the files it stands for, those over the cap
+            emit(expired)
             break
         counts[result] += 1
         event: dict[str, Any] = {"event": "attachment", "result": result, "why": why}
+        if host is not None:
+            event["host"] = host
+        emit(event)
+    for index, one in enumerate(later if reason is None else []):
+        brought_by: list[bool] = []
+
+        def bring(
+            url: str, size: int, one: dict[str, Any] = one, brought_by: list[bool] = brought_by
+        ) -> tuple[str, str | None, str | None]:
+            brought_by.append(True)
+            return bring_large(page, guard, one, url, size, out, until)
+
+        if time.monotonic() >= until:  # past the budget, not even asked for again
+            result, why, host = "not_brought", "large_time", None
+            brought_by.append(True)
+        else:
+            result, why, host = fetch_one(page, one, out, bring)
+        if result == "expired":
+            reason = "session_expired"
+            counts["not_brought"] += len(later) - index
+            emit(
+                {
+                    "event": "attachment",
+                    "result": "not_brought",
+                    "why": "session_expired",
+                    "large_waiting": len(later) - index,
+                }
+            )
+            break
+        if result == "large":  # not returned with `bring` given; never counted as brought
+            result, why = "not_brought", "too_large"
+        counts[result] += 1
+        event = {"event": "attachment", "result": result, "why": why}
+        if brought_by:  # its download was tried (a file now small is brought as any other)
+            event["large"] = True
         if host is not None:
             event["host"] = host
         emit(event)
@@ -852,6 +1048,7 @@ def run(request: dict[str, Any]) -> dict[str, Any]:
     page: Any = None
     end: dict[str, Any] = {"event": "end", "outcome": "stopped", "reason": None, "classes": {"read": 0, "failed": 0}}
     PROFILE.mkdir(mode=0o700, parents=True, exist_ok=True)
+    DOWNLOADS.mkdir(mode=0o700, parents=True, exist_ok=True)
     with sync_playwright() as p:
         ctx = p.chromium.launch_persistent_context(
             str(PROFILE),
@@ -861,6 +1058,7 @@ def run(request: dict[str, Any]) -> dict[str, Any]:
             timezone_id=TIMEZONE,
             ignore_default_args=IGNORE_DEFAULT_ARGS,
             service_workers="block",  # a worker's requests would not go through the route
+            downloads_path=str(DOWNLOADS),  # only a large file's download writes there (#300)
         )
         try:
             ctx.add_init_script(
@@ -915,7 +1113,7 @@ def run(request: dict[str, Any]) -> dict[str, Any]:
                 return end
             if fetching:
                 end["step"] = "attachments"
-                end.update(fetch(page, list(request["fetch"]), OUT))
+                end.update(fetch(page, guard, list(request["fetch"]), OUT, started + LARGE_UNTIL_SECONDS))
                 return end
             end["step"] = "classes"
             end.update(capture(page, guard, str(request["run"]), OUT, crash))
