@@ -355,11 +355,14 @@ measured on this account; they seed the spikes below and replace none of them (F
   `classroom agent uninstall` removes both. Same pattern and adapter as spec 005's `notebook agent`
   (`notes/agent.py`'s `Launchctl` port).
 - **Program** (2026-11-30, #306): the job's program is `/usr/bin/env`, with the resolved `uv` as its
-  first argument. macOS records a launch constraint for every job it loads: for an Apple binary it
-  names the signing identifier, which survives that binary's updates; for Homebrew's ad-hoc signed
-  `uv` it pins the code hash. A `uv` upgrade on 2026-11-30 at 16:06 left the 16:15 read refused
-  (`OS_REASON_CODESIGNING`, `spawn failed`), with no log line and no notice. `env` execs `uv`, which
-  launchd does not constrain. Spec 005's `notebook agent` builds its job the same way.
+  first argument. When macOS loads the user's agents at login it records a launch constraint for each
+  («managed LWCR» in `launchctl print`): an Apple binary is held to its signing identifier and
+  validation category, which survive its updates; Homebrew's ad-hoc signed `uv` is held to its code
+  hash; a script gets none. The Mac restarted on 2026-11-26, a `uv` upgrade on 2026-11-30 at 16:06
+  changed the hash, and the 16:15 read was refused (`OS_REASON_CODESIGNING`, `spawn failed`) with no
+  log line and no notice. A job loaded by hand with `launchctl bootstrap` gets no such constraint, so
+  swapping the binary under one does not reproduce it. `env` execs `uv`, which launchd does not
+  constrain. Spec 005's `notebook agent` builds its job the same way.
 - **Asleep**: launchd runs a missed `StartCalendarInterval` at the next wake; `classroom refresh`
   started outside the configured hours (more than `wait_minutes` after its time, at least 10
   minutes since launchd starts a few seconds late; a window past midnight belongs to the day it
