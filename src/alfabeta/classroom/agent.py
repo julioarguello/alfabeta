@@ -7,6 +7,8 @@ by `ALFABETA_STARTED_BY=schedule` that the agent started it, ends `skipped`/`out
 that is more than `[schedule] wait_minutes` after the time (FR-015: a missed time is not made up).
 No `RunAtLoad`: a session that starts is not a scheduled time. launchd's `PATH` is only the
 system's, so `uv` and `docker` are found at install and their folders written into the agent's own.
+The job's program is `/usr/bin/env`, which execs `uv` (`LAUNCHER`, #306): a Homebrew upgrade of `uv`
+would otherwise leave the job refused by macOS, unstarted and unlogged.
 
 The label is `io.alfabeta.classroom-refresh.` and the first 12 hex digits of the SHA-256 of the
 student id: it carries neither the id nor a name. The job's arguments and log path carry the id,
@@ -23,7 +25,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from alfabeta.notes.agent import SYSTEM_PATH, AgentError, Launchctl, SystemLaunchctl
+from alfabeta.notes.agent import LAUNCHER, SYSTEM_PATH, AgentError, Launchctl, SystemLaunchctl
 from alfabeta.state import write_atomic
 
 if TYPE_CHECKING:
@@ -80,6 +82,7 @@ def render(spec: ClassroomAgentSpec, uv: Path, docker: Path) -> str:
     job: dict[str, Any] = {
         "Label": label(spec.student),
         "ProgramArguments": [
+            LAUNCHER,
             str(uv),
             "run",
             "--project",

@@ -73,7 +73,14 @@ def test_the_plist_runs_refresh_at_each_schedule_time(tmp_path: Path) -> None:
     assert out == {"ok": True, "agent": "installed", "label": agent.label(STUDENT), "times": 5}
     job = _plist(made)
     assert job["ProgramArguments"][-4:] == ["classroom", "refresh", "--student", STUDENT]
-    assert job["ProgramArguments"][:4] == ["/opt/homebrew/bin/uv", "run", "--project", str(tmp_path / "alfabeta")]
+    # An Apple binary first, so a Homebrew upgrade of `uv` does not leave the job refused (#306).
+    assert job["ProgramArguments"][:5] == [
+        "/usr/bin/env",
+        "/opt/homebrew/bin/uv",
+        "run",
+        "--project",
+        str(tmp_path / "alfabeta"),
+    ]
     assert job["EnvironmentVariables"]["ALFABETA_STARTED_BY"] == "schedule"
     assert job["EnvironmentVariables"]["PATH"].split(":")[:2] == ["/opt/homebrew/bin", "/usr/local/bin"]
     assert job["StartCalendarInterval"] == [
@@ -102,6 +109,20 @@ def test_an_unchanged_install_touches_nothing_and_a_change_reloads(tmp_path: Pat
     made.install(_spec(tmp_path, TIMES | {"thursday": "17:00"}))
     assert [c[0] for c in calls] == ["bootstrap", "bootout", "bootstrap"]
     assert len(_plist(made)["StartCalendarInterval"]) == 6
+
+
+def test_an_agent_installed_to_spawn_uv_itself_is_rewritten_and_reloaded(tmp_path: Path) -> None:
+    made = _bench(tmp_path)
+    made.install(_spec(tmp_path))
+    (path,) = list(made.agents_dir.glob("*.plist"))
+    job = plistlib.loads(path.read_bytes())
+    job["ProgramArguments"] = job["ProgramArguments"][1:]  # as installed before #306: `uv` is the program
+    path.write_bytes(plistlib.dumps(job, sort_keys=True))
+    launchctl = cast("FakeLaunchctl", made.launchctl)
+    launchctl.calls.clear()
+    assert made.install(_spec(tmp_path))["agent"] == "installed"
+    assert launchctl.calls == [("bootout", agent.label(STUDENT)), ("bootstrap", path.name)]
+    assert _plist(made)["ProgramArguments"][0] == "/usr/bin/env"
 
 
 def test_uninstall_removes_it_and_again_changes_nothing(tmp_path: Path) -> None:

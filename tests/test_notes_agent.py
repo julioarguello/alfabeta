@@ -97,6 +97,7 @@ def test_the_plist_runs_the_refresh_through_uv_with_what_install_resolved(bench:
     root = bench.root
     assert plist["Label"] == label("s9")
     assert plist["ProgramArguments"] == [
+        "/usr/bin/env",  # an Apple binary execs `uv`: its upgrades do not leave the job refused (#306)
         bench.tools["uv"],
         "run",
         "--project",
