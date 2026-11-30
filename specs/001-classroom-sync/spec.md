@@ -1150,28 +1150,38 @@ Example of the resulting structure (invented names):
 - **FR-035a**: A student's data home on the Mac MUST have a backup in the student's Drive, and a
   run MUST NOT place copies without its state (constitution II; julioarguello/alfabeta#309).
   - **What**: the records — `config.toml`, `state.json`, `decisions.json`, `log.jsonl`,
-    `study-pack.json`, `google/accounts.json` and `google/delivery.json` — as one dated snapshot, so
-    the state and the decisions always come back from the same moment; and the family's working
-    folders `reference/` and `quarantine/`. Never the read profile (the school session), anything of
-    the keychain, or `notebook-refresh.json` (spec 005 keeps it off Drive).
+    `study-pack.json`, `google/accounts.json` and `delivery.json` (in `google/`, where the family
+    keeps it today, and in `calendar/`, where spec 003 puts it) — as one dated snapshot, so the
+    state and the decisions always come back from the same moment; and the family's working folders
+    `reference/` and `quarantine/`. Never the read profile (the school session), anything of the
+    keychain, or `notebook-refresh.json` (spec 005 keeps it off Drive).
   - **Where**: `.alfabeta/backup/<student>/` in the alfabeta folder of the student's Drive, through
     spec 004's connection with the account whose role is `student`. Snapshots are
     `records/records-<YYYYMMDD>.json`, one a day (a later push the same day replaces that day's), the
-    newest 14 kept; the folders' files are `files/<md5>`, uploaded only when no file of that content
-    is there, and never deleted, so a file the family removes on the Mac stays recoverable.
+    newest 14 kept; the folders' files are `files/<md5>`, never deleted, so a file the family removes
+    on the Mac stays recoverable. A file counts as there only when Drive's own checksum matches its
+    name; one Drive refuses is counted `failed` and tried again next time, and the snapshot still
+    goes up.
   - **When**: `alfabeta backup push`, and at the end of every `classroom refresh` that placed its
     read; a push that fails warns and does not fail the read. A home whose state or decisions are
     missing or unreadable is never pushed: a broken home never replaces a good snapshot.
   - **Restore**: `alfabeta backup restore` writes the newest snapshot that reads whole (or the one of
-    `--date`) into a home that holds neither state nor decisions, and refuses any other: the backup
-    is a copy, never a second home that runs write (FR-035). It keeps a `config.toml` already there,
-    and works without one given the Drive folder and the account's alias, whose link the keychain
-    still holds. The folders' files come back where they are missing, each checked against its
-    checksum. What it cannot bring back it says: the accounts' links if the keychain went too, the
-    school password, and the sign-ins.
+    `--date`) into a home that holds no state, and refuses one that does: the backup is a copy, never
+    a second home that runs write (FR-035). The working folders' files come first, each checked
+    against its checksum and written whole or not at all, only where missing; then the records, any
+    file already there — the configuration included — moved aside as
+    `<name>.before-restore-<date>-<time>` rather than overwritten; the state last, so a restore cut
+    short leaves no state and running it again finishes it. Without a `config.toml` it takes the
+    Drive folder and the account's alias, whose link the keychain still holds; on a new Mac the
+    family writes a minimal one (the template's `[drive]` and `[google]`) to link the account, and
+    the restore puts the backed-up one in its place. What it cannot bring back it says: the
+    accounts' links if the keychain went too, the school password, and the sign-ins.
   - **Brake**: `classroom plan` and `classroom apply` stop with `no_state` when the state file is
     missing while the base folder already holds a topic's `classroom/` folder, and the notice says to
-    restore. A first run, over a base folder with no copies yet, is not stopped.
+    restore. A first run, over a base folder with no copies yet, is not stopped. With no backup to
+    restore (a first run cut short before its first push), `alfabeta backup start-empty` writes an
+    empty state on purpose: the next run takes every file as new and renames the copies there
+    «… (anterior <date>)», as before this requirement.
 - **FR-036**: The runner's outputs MUST be only its data home; the agenda (FR-020), written to the
   school-year folder in Drive through alfabeta's own Google connection (spec 004, with the
   credential of FR-033a) and counted as written only when Drive confirms it; and the calendar, once

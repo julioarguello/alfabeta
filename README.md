@@ -172,12 +172,17 @@ with `no_state`, and the read's notification says to restore. Then:
 
 1. `uv run python -m alfabeta backup restore --student <id>`. With `config.toml` gone too, add
    `--drive-root <path of the alfabeta folder in Drive> --alias <the linked student account>`.
-2. If the keychain went too (a new Mac), first `google set-client` and `google account link` again,
-   then step 1.
+2. If the keychain went too (a new Mac): write a minimal `config.toml` with the template's `[drive]`
+   and `[google]` tables, run `google set-client` and `google account link`, then step 1. The restore
+   moves that minimal file aside and puts the backed-up one back.
 3. `classroom password set --student <id>`, if the password is not in the keychain.
 4. The next read signs in to Classroom again; the notebooks may ask to sign in once.
 
-`--date YYYYMMDD` restores an earlier day's copy; the newest 14 days are kept.
+Whatever the restore finds in the folder is moved aside as `<name>.before-restore-<date>-<time>`,
+never overwritten. If Drive fails halfway, run it again. `--date YYYYMMDD` restores an earlier day's
+copy; the newest 14 days are kept. With no backup at all (a first run cut short),
+`backup start-empty --student <id>` lets the next run go on: it takes every file as new and renames
+the copies already there «… (anterior <date>)».
 
 ## Commands
 
@@ -198,7 +203,8 @@ What a family runs, from the clone: `uv run python -m alfabeta <command>`. Every
 | `notebook refresh --student <id> [--browser]` | Reads, as the notebook's owner, each living file that changed since its last read, so the notebook takes the new pages; with nothing changed it calls no `nlm`. A signed-out owner gets one Mac notification and an agenda line, and so does a source someone deleted from its notebook, which `notebook prepare` puts back; `--browser` also lets `nlm` renew the session through its own browser profile, so use it only at the Mac | every `notebook.refresh_minutes` through the agent; by hand when the agenda says the session is signed out |
 | `notebook agent install --student <id>` · `notebook agent uninstall --student <id>` | Writes the launchd agent that runs `notebook refresh` in `~/Library/LaunchAgents` and loads it, or unloads and deletes it; its passes are appended to `notebook-agent.log` in the student's data folder | once per Mac, and again after changing `notebook.refresh_minutes` |
 | `backup push --student <id>` | Backs up the student's records and the folders `reference/` and `quarantine/` to the student's Drive; a file already there is not uploaded again | after every Classroom read, on its own; by hand before touching the data folder |
-| `backup restore --student <id> [--date YYYYMMDD] [--drive-root <path> --alias <alias>]` | Brings the backup back into a data folder that has lost its state; refuses one that still has it | when the data folder is lost |
+| `backup restore --student <id> [--date YYYYMMDD] [--drive-root <path> --alias <alias>]` | Brings the backup back into a data folder that has lost its state, moving aside what it finds there; refuses one that still has its state | when the data folder is lost |
+| `backup start-empty --student <id>` | Writes an empty state on purpose, so the next run goes on taking every file as new | only when the state is lost and there is no backup |
 | `notice send-sign-in --student <id>` | Shows a notification on the Mac asking you to sign in to Classroom, and prints how long a scheduled run waits | inside a scheduled run, from [#161](https://github.com/julioarguello/alfabeta/issues/161) on |
 | `mail plan --student <id>` | Lists the Gmail labels (`Alfabeta/<grade>/<subject>`) and, per subject, the filter that puts a shared notebook's notice under its label and out of the inbox | before `mail apply` or `mail build` |
 | `mail apply --student <id>` | Creates those labels and filters in the student's Gmail, through the account linked with role `mail`, and moves the notices already there; a second run changes nothing | once, and after the grade or the subjects change |

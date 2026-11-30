@@ -92,8 +92,8 @@ Below, `alfabeta <command>` stands for that line.
 7. **Match the topics.** `alfabeta classroom plan` (with `--subject <short name>` when the family asked for one).
    `no_state` from `plan` or `apply` means the student's state file is gone while the base folder holds copies
    (spec 001 FR-035a): stop, write nothing and tell the family to run `alfabeta backup restore --student <id>`
-   (README, «If the student's data folder is lost»). Never recreate the state or the decisions by hand: a run
-   without them duplicates every file of the year.
+   (README, «If the student's data folder is lost»). Never recreate the state or the decisions by hand, and never
+   run `backup start-empty` yourself: it is the family's call, and the next run renames every copy of the year.
    For each `topic_match` pending, propose the book topic it covers, copying the entry's `title` and
    `book_topics` into the proposal, or a rejected match reopens on every run:
    ```json

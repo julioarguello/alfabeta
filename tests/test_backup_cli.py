@@ -127,3 +127,35 @@ def test_a_restore_of_a_whole_lost_home_needs_no_home_folder(tmp_path: Path, box
     assert backup_cli.cmd_restore(box.home, STUDENT, _opener(drive), drive_root="r", alias=alias) == 0
     assert (box.home / STUDENT / "data" / "state.json").is_file()
     box.take()
+
+
+def test_after_the_brake_a_restore_lets_the_run_go_on_with_nothing_duplicated(box: Box) -> None:
+    """The brake's way out works with the decisions still there (review of #309)."""
+    box.collect_and_plan()
+    box.apply()
+    placed = box.files()
+    box.release()
+    drive = FakeDrive()
+    assert backup_cli.cmd_push(box.home, STUDENT, _opener(drive), DAY) == 0
+    (box.data / "state.json").unlink()
+    box.take()
+    assert box("classroom", "plan", "--student", STUDENT).returncode == 1  # no_state, lock released
+    assert (box.data / "decisions.json").is_file()
+    assert backup_cli.cmd_restore(box.home, STUDENT, _opener(drive)) == 0
+    box.take()
+    box.collect_and_plan()
+    again, _ = box.apply()
+    assert (again["added"], again["changed"]) == (0, 0) and box.files() == placed
+
+
+def test_start_empty_is_the_explicit_way_on_without_a_backup(box: Box) -> None:
+    box.collect_and_plan()
+    box.apply()
+    (box.data / "state.json").unlink()
+    box.release()
+    done = cli(box.home, "backup", "start-empty", "--student", STUDENT)
+    assert done.returncode == 0 and json.loads((box.data / "state.json").read_text()) == {}
+    assert _log(box)[-1]["action"] == "start_empty"
+    assert cli(box.home, "backup", "start-empty", "--student", STUDENT).returncode == 1
+    box.take()
+    box.collect_and_plan()  # not stopped any more

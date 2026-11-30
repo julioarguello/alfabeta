@@ -28,7 +28,10 @@ if TYPE_CHECKING:
 
 EXIT_OK, EXIT_INVALID, EXIT_LINK = 0, 1, 2  # as `__main__`: a link or Drive problem is 2
 TABLES = ("drive", "google")
-OK, FAIL = "✓", "✗"
+OK, FAIL, WARN = "✓", "✗", "⚠"
+# A standalone push or restore takes the lock for this long without renewing it (the first push
+# uploads every working file; inside a read, the read's own lease covers it).
+IDLE_MINUTES = 60
 # What a restore cannot bring back: it lives in the keychain, the read profile or nlm's own profile.
 LEFT = (
     "left to do by hand: link the Google accounts again if the keychain lost them (`google account link`)",
@@ -111,10 +114,12 @@ def cmd_push(home: Path, student: str, opener: Opener, now: dt.datetime | None =
             f"{OK} backup in Drive: {pushed['snapshot']}, {pushed['records']} records, "
             f"{files['uploaded']} new files ({files['held']} already there), {pushed['dropped']} old snapshots dropped"
         )
+        if files["failed"]:
+            say(f"{WARN} {files['failed']} working files were refused by Drive; the next backup tries them again")
         emit({"ok": True} | pushed)
         return EXIT_OK
 
-    return locked(lock, body)
+    return locked(lock, body, IDLE_MINUTES)
 
 
 def cmd_restore(
@@ -125,13 +130,13 @@ def cmd_restore(
     drive_root: str | None = None,
     alias: str | None = None,
 ) -> int:
-    """`backup restore`: the newest snapshot that reads whole into a home with no state and no decisions."""
+    """`backup restore`: the newest snapshot that reads whole into a home with no state."""
     if not config.valid_student(student):
         return _fail("invalid_config", "the student id must be lowercase ASCII")
     if date is not None and not (len(date) == 8 and date.isdigit()):
         return _fail("invalid_config", "--date is YYYYMMDD")
     root = home / student
-    if (root / backup.CONFIG).is_file():
+    if (root / "config.toml").is_file():
         try:
             cfg = config.load(home, student, TABLES)
         except config.ConfigError as err:
@@ -148,21 +153,26 @@ def cmd_restore(
     root_path, account = drive_root, alias
 
     def body() -> int:
-        line: dict[str, Any] = {"type": "backup", "at": dt.datetime.now(MADRID).isoformat(), "action": "restore"}
+        moment = dt.datetime.now(MADRID)
+        line: dict[str, Any] = {"type": "backup", "at": moment.isoformat(), "action": "restore"}
         try:
             drive = opener(student, account, root_path, data_dir / "google" / "drive.json")
-            restored = backup.restore(drive, student, root, date)
+            restored = backup.restore(drive, student, root, moment, date)
         except backup.BackupError as err:
             return _fail(err.reason, f"{FAIL} nothing restored: {err}")
         except DRIVE_ERRORS as err:
+            # Working files may have come back; the state has not, so running it again finishes it.
             return _fail(
-                _reason(err), f"{FAIL} nothing restored: Drive could not be reached ({_reason(err)})", EXIT_LINK
+                _reason(err),
+                f"{FAIL} restore not finished: Drive could not be reached ({_reason(err)}); run it again",
+                EXIT_LINK,
             )
         state.StateStore(data_dir).log(line | {"result": "ok"} | restored)
         files = restored["files"]
         say(
-            f"{OK} restored {restored['snapshot']}: {restored['records']} records (config.toml {restored['config']}), "
-            f"{files['restored']} files back, {files['present']} already there, {files['missing']} missing"
+            f"{OK} restored {restored['snapshot']}: {restored['records']} records "
+            f"({restored['moved_aside']} files there before moved aside as *.before-restore-*), "
+            f"{files['restored']} working files back, {files['present']} already there, {files['missing']} missing"
         )
         for left in LEFT:
             say(left)
@@ -170,4 +180,27 @@ def cmd_restore(
         return EXIT_OK
 
     root.mkdir(parents=True, exist_ok=True)
+    return locked(lock, body, IDLE_MINUTES)
+
+
+def cmd_start_empty(home: Path, student: str) -> int:
+    """`backup start-empty`: an empty state on purpose, when the state is lost and no backup holds it."""
+    try:
+        data_dir = config.student_root(home, student) / "data"
+    except config.ConfigError as err:
+        return _fail("invalid_config", str(err))
+    lock = state.Lock(home, data_dir)
+
+    def body() -> int:
+        try:
+            backup.start_empty(data_dir)
+        except backup.BackupError as err:
+            return _fail(err.reason, f"{FAIL} {err}")
+        state.StateStore(data_dir).log(
+            {"type": "backup", "at": dt.datetime.now(MADRID).isoformat(), "action": "start_empty", "result": "ok"}
+        )
+        say(f"{OK} empty state written: the next run takes every file as new and renames the copies there")
+        emit({"ok": True})
+        return EXIT_OK
+
     return locked(lock, body)

@@ -25,6 +25,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any, Protocol, cast
 
+from alfabeta.google.drive import DriveError
 from alfabeta.sources import CLASSROOM
 from alfabeta.state import write_atomic
 
@@ -41,11 +42,11 @@ RECORDS = (
     "data/log.jsonl",
     "data/study-pack.json",
     "data/google/accounts.json",
-    "data/google/delivery.json",
+    "data/google/delivery.json",  # where the family keeps it today, by hand
+    "data/calendar/delivery.json",  # where spec 003 puts it
 )
 # The family's working folders (asked for on 2026-11-30): every file, by content.
 FOLDERS = ("data/reference", "data/quarantine")
-CONFIG = "config.toml"
 STATE_FOLDER = ".alfabeta"  # spec 005's state folder at the root of the alfabeta folder
 BACKUP = "backup"
 RECORDS_DIR = "records"
@@ -187,7 +188,9 @@ def _student_folder(drive: BackupDrive, student: str, create: bool) -> DriveFile
 def push(drive: BackupDrive, student: str, student_root: Path, now: dt.datetime) -> dict[str, Any]:
     """Upload today's snapshot and the folders' new files; drop snapshots past the newest `KEEP`.
 
-    The files go first, so a snapshot in Drive never names a file that is not there.
+    The files go first. A file is held when Drive's own checksum matches its name, so one whose upload
+    failed half-way is uploaded again. A file Drive refuses is counted `failed` and the snapshot still
+    goes up: the state's backup never waits on one working file.
     """
     taken = snapshot(student_root)
     home = _student_folder(drive, student, create=True)
@@ -195,14 +198,20 @@ def push(drive: BackupDrive, student: str, student_root: Path, now: dt.datetime)
     records = _folder(drive, home, RECORDS_DIR, create=True)
     files = _folder(drive, home, FILES_DIR, create=True)
     assert records is not None and files is not None
-    held = {f.name for f in drive.listing(files.id)}
-    uploaded = 0
+    held = {f.name for f in drive.listing(files.id) if f.md5 == f.name}
+    uploaded = failed = 0
     for relative, meta in taken.folders.items():
         if meta["md5"] in held:
             continue
-        drive.upload(
-            files.id, meta["md5"], (student_root / relative).read_bytes(), "application/octet-stream", PROPERTY
-        )
+        data = (student_root / relative).read_bytes()
+        meta.update(md5=hashlib.md5(data).hexdigest(), size=len(data))  # what goes up, if it changed since
+        if meta["md5"] in held:
+            continue
+        try:
+            drive.upload(files.id, meta["md5"], data, "application/octet-stream", PROPERTY)
+        except DriveError:
+            failed += 1
+            continue
         held.add(meta["md5"])
         uploaded += 1
     name = f"records-{now:%Y%m%d}.json"
@@ -219,7 +228,7 @@ def push(drive: BackupDrive, student: str, student_root: Path, now: dt.datetime)
     return {
         "snapshot": name,
         "records": len(taken.records),
-        "files": {"uploaded": uploaded, "held": len(taken.folders) - uploaded},
+        "files": {"uploaded": uploaded, "held": len(taken.folders) - uploaded - failed, "failed": failed},
         "dropped": len(old),
     }
 
@@ -258,11 +267,36 @@ def _parse(raw: bytes) -> Snapshot | None:
     return Snapshot(cast("dict[str, str]", texts), cast("dict[str, dict[str, Any]]", metas))
 
 
-def restore(drive: BackupDrive, student: str, student_root: Path, date: str | None = None) -> dict[str, Any]:
-    """Write the newest snapshot that reads whole (or `date`'s, `YYYYMMDD`) into an empty home."""
-    present = [r for r in REQUIRED if (student_root / r).exists()]
-    if present:
-        raise BackupError("home_not_empty", f"{', '.join(present)} already there: nothing is restored")
+def _aside(path: Path, stamp: str) -> str | None:
+    """Move a file the restore would overwrite to `<name>.before-restore-<stamp>`; its new name, or None."""
+    if not path.exists():
+        return None
+    moved = path.with_name(f"{path.name}.before-restore-{stamp}")
+    path.replace(moved)
+    return moved.name
+
+
+def _write_bytes(path: Path, data: bytes) -> None:
+    """Through a temporary file and a rename: an interrupted restore never leaves a truncated file."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    temporary.write_bytes(data)
+    temporary.replace(path)
+
+
+def restore(
+    drive: BackupDrive, student: str, student_root: Path, now: dt.datetime, date: str | None = None
+) -> dict[str, Any]:
+    """Write the newest snapshot that reads whole (or `date`'s, `YYYYMMDD`) into a home with no state.
+
+    Only a state file stops it (`home_not_empty`): it is what the run's brake looks for. The working
+    folders' files come first, each atomically and only where missing; then the records, every file
+    already there moved aside rather than overwritten; the state last. A restore cut short leaves no
+    state, so running it again finishes it.
+    """
+    state_file = student_root / REQUIRED[0]
+    if state_file.exists():
+        raise BackupError("home_not_empty", f"{REQUIRED[0]} already there: nothing is restored")
     home = _student_folder(drive, student, create=False)
     records = _folder(drive, home, RECORDS_DIR, create=False) if home is not None else None
     if home is None or records is None:
@@ -281,14 +315,6 @@ def restore(drive: BackupDrive, student: str, student_root: Path, date: str | No
     if chosen is None:
         raise BackupError("no_backup", "no snapshot of the backup reads whole")
     name, taken = chosen
-    config = "restored"
-    for relative, text in sorted(taken.records.items()):
-        path = student_root / relative
-        if relative == CONFIG and path.exists():
-            config = "kept"
-            continue
-        write_atomic(path, text)
-        os.chmod(path, 0o600)
     files = _folder(drive, home, FILES_DIR, create=False)
     blobs = {f.name: f for f in drive.listing(files.id)} if files is not None else {}
     counts = {"restored": 0, "present": 0, "missing": 0}
@@ -302,7 +328,29 @@ def restore(drive: BackupDrive, student: str, student_root: Path, date: str | No
         if data is None or hashlib.md5(data).hexdigest() != meta["md5"]:
             counts["missing"] += 1
             continue
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(data)
+        _write_bytes(path, data)
         counts["restored"] += 1
-    return {"snapshot": name, "records": len(taken.records), "config": config, "files": counts}
+    stamp = f"{now:%Y%m%d-%H%M%S}"
+    moved: list[str] = []
+    for relative in sorted(taken.records, key=lambda r: r == REQUIRED[0]):  # the state last
+        path = student_root / relative
+        if path.exists() and path.read_text() == taken.records[relative]:
+            continue
+        aside = _aside(path, stamp)
+        if aside is not None:
+            moved.append(aside)
+        write_atomic(path, taken.records[relative])
+        os.chmod(path, 0o600)
+    return {"snapshot": name, "records": len(taken.records), "moved_aside": len(moved), "files": counts}
+
+
+def start_empty(data_dir: Path) -> None:
+    """An empty state, written on purpose: the way on when the state is lost and no backup holds it.
+
+    The next run takes every file as new and renames the copies already in the base folder
+    «… (anterior <date>)» beside the new ones. Refused when a state is there.
+    """
+    path = data_dir / "state.json"
+    if path.exists():
+        raise BackupError("home_not_empty", "the state file is there: nothing is written")
+    write_atomic(path, "{}\n")

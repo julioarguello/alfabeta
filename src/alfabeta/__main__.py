@@ -212,7 +212,7 @@ def _cmd_book_place(args: argparse.Namespace, home: Path) -> int:
     lock = _lock(home, args.student)
     run = os.environ.get(state.RUN_ENV)
     try:
-        lease = lock.renew(run)
+        lock.renew(run)
     except state.LockError as err:
         return _fail(str(err.reason), EXIT_INVALID, str(err))
     cfg = config.load_all(home, args.student)
@@ -220,8 +220,6 @@ def _cmd_book_place(args: argparse.Namespace, home: Path) -> int:
         return _fail(
             str(StopReason.DRIVE_NOT_MOUNTED), EXIT_INVALID, "the base folder is not there; nothing was written"
         )
-    if backup.state_lost(lock.data_dir, cfg.base):
-        return _no_state(lock, run, lease)
     store = state.StateStore(lock.data_dir)
     current = store.load()
     try:
@@ -328,8 +326,8 @@ def _no_state(lock: state.Lock, run: str | None, lease: dict[str, Any]) -> int:
     return _fail(
         str(StopReason.NO_STATE),
         EXIT_INVALID,
-        "the state file is missing and the base folder holds copies: restore it with `backup restore`; "
-        "nothing was written",
+        "the state file is missing and the base folder holds copies: restore it with `backup restore` "
+        "(with no backup, `backup start-empty` goes on with duplicates); nothing was written",
     )
 
 
@@ -1026,10 +1024,14 @@ def build_parser() -> argparse.ArgumentParser:
     backup_restore.add_argument("--date", help="the snapshot of that day, YYYYMMDD")
     backup_restore.add_argument("--drive-root", help="the alfabeta folder in Drive, when config.toml is gone")
     backup_restore.add_argument("--alias", help="the linked student account, when config.toml is gone")
+    backup_start = backup_group.add_parser(
+        "start-empty", help="an empty state on purpose, when the state is lost and no backup holds it"
+    )
 
     for sub in (
         backup_push,
         backup_restore,
+        backup_start,
         setter,
         link,
         account_check,
@@ -1101,6 +1103,8 @@ def main(argv: list[str] | None = None) -> int:
             return notes_cli.cmd_claude_key_set(args.student, store, sys.stdin.read())
         if args.group == "backup" and args.verb == "push":
             return backup_cli.cmd_push(home, args.student, backup_cli.keychain_opener(store))
+        if args.group == "backup" and args.verb == "start-empty":
+            return backup_cli.cmd_start_empty(home, args.student)
         if args.group == "backup":
             return backup_cli.cmd_restore(
                 home, args.student, backup_cli.keychain_opener(store), args.date, args.drive_root, args.alias
