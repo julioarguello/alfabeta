@@ -35,6 +35,11 @@ if TYPE_CHECKING:
 LABEL_PREFIX = "io.alfabeta.notebook-refresh."
 LOG = "notebook-agent.log"
 SYSTEM_PATH = ("/usr/bin", "/bin", "/usr/sbin", "/sbin")  # launchd's own, after the tools' folders
+# The program launchd spawns: an Apple binary, which execs `uv` (#306). macOS records a launch constraint
+# for each loaded job; for an Apple binary it names the signing identifier, which survives updates, but
+# for Homebrew's ad-hoc signed `uv` it pins the code hash, so an upgrade of `uv` leaves the job refused
+# (`OS_REASON_CODESIGNING`, measured 2026-11-30) with no line in its log.
+LAUNCHER = "/usr/bin/env"
 _HOUR = 60
 
 
@@ -104,6 +109,7 @@ def render(spec: AgentSpec, uv: Path, nlm: Path) -> str:
     job: dict[str, Any] = {
         "Label": label(spec.student),
         "ProgramArguments": [
+            LAUNCHER,
             str(uv),
             "run",
             "--project",
