@@ -23,6 +23,8 @@ from alfabeta import (
     __version__,
     agenda,
     anonymize,
+    backup,
+    backup_cli,
     book,
     config,
     decisions,
@@ -210,7 +212,7 @@ def _cmd_book_place(args: argparse.Namespace, home: Path) -> int:
     lock = _lock(home, args.student)
     run = os.environ.get(state.RUN_ENV)
     try:
-        lock.renew(run)
+        lease = lock.renew(run)
     except state.LockError as err:
         return _fail(str(err.reason), EXIT_INVALID, str(err))
     cfg = config.load_all(home, args.student)
@@ -218,6 +220,8 @@ def _cmd_book_place(args: argparse.Namespace, home: Path) -> int:
         return _fail(
             str(StopReason.DRIVE_NOT_MOUNTED), EXIT_INVALID, "the base folder is not there; nothing was written"
         )
+    if backup.state_lost(lock.data_dir, cfg.base):
+        return _no_state(lock, run, lease)
     store = state.StateStore(lock.data_dir)
     current = store.load()
     try:
@@ -316,6 +320,19 @@ def _cmd_decisions(args: argparse.Namespace, home: Path) -> int:
     return EXIT_OK
 
 
+def _no_state(lock: state.Lock, run: str | None, lease: dict[str, Any]) -> int:
+    """The `no_state` stop of `classroom plan` and `apply` (FR-035a): nothing written, the lock released."""
+    state.StateStore(lock.data_dir).log(state.stopped_line(run, StopReason.NO_STATE, lease))
+    with contextlib.suppress(state.LockError):
+        lock.release(run)
+    return _fail(
+        str(StopReason.NO_STATE),
+        EXIT_INVALID,
+        "the state file is missing and the base folder holds copies: restore it with `backup restore`; "
+        "nothing was written",
+    )
+
+
 def _cmd_plan(args: argparse.Namespace, home: Path) -> int:
     lock = _lock(home, args.student)
     run = os.environ.get(state.RUN_ENV)
@@ -324,6 +341,8 @@ def _cmd_plan(args: argparse.Namespace, home: Path) -> int:
     except state.LockError as err:
         return _fail(str(err.reason), EXIT_INVALID, str(err))
     cfg = config.load_all(home, args.student)
+    if backup.state_lost(lock.data_dir, cfg.base):
+        return _no_state(lock, run, lease)
     store = decisions.DecisionStore.open(lock.data_dir)
     planner = plan.Planner(
         school_year=cfg.school_year,
@@ -412,6 +431,8 @@ def _cmd_apply(args: argparse.Namespace, home: Path, keychain: KeychainStore) ->
         return _fail(
             str(StopReason.DRIVE_NOT_MOUNTED), EXIT_INVALID, "the base folder is not there; nothing was written"
         )
+    if backup.state_lost(lock.data_dir, cfg.base):
+        return _no_state(lock, run, lease)
     store = decisions.DecisionStore.open(lock.data_dir)
     links = plan.linked_classes(store, cfg.subjects)
     plan_path = lock.data_dir / "plan.json"
@@ -997,7 +1018,18 @@ def build_parser() -> argparse.ArgumentParser:
     clean = probe_group.add_parser("delete", help="delete a probe event")
     clean.add_argument("--event", required=True)
 
+    backup_group = groups.add_parser(
+        "backup", help="the data home's backup in the student's Drive (spec 001 FR-035a)"
+    ).add_subparsers(dest="verb", required=True)
+    backup_push = backup_group.add_parser("push", help="today's snapshot and the working folders' new files")
+    backup_restore = backup_group.add_parser("restore", help="the newest snapshot into a home with no state")
+    backup_restore.add_argument("--date", help="the snapshot of that day, YYYYMMDD")
+    backup_restore.add_argument("--drive-root", help="the alfabeta folder in Drive, when config.toml is gone")
+    backup_restore.add_argument("--alias", help="the linked student account, when config.toml is gone")
+
     for sub in (
+        backup_push,
+        backup_restore,
         setter,
         link,
         account_check,
@@ -1057,6 +1089,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.group == "guardrail":
         # No configuration folder (CI, another contributor) only means no named detectors.
         return guardrail.run(Path.cwd(), home, args.scope)
+    if args.group == "backup" and args.verb == "restore":
+        home.mkdir(parents=True, exist_ok=True)  # a home lost whole comes back from the backup (FR-035a)
     if not home.is_dir():
         return _fail("no_home", EXIT_INVALID, "the configuration folder does not exist")
     store = KeychainStore()
@@ -1065,6 +1099,12 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_client_set(args, store)
         if args.group == "claude":
             return notes_cli.cmd_claude_key_set(args.student, store, sys.stdin.read())
+        if args.group == "backup" and args.verb == "push":
+            return backup_cli.cmd_push(home, args.student, backup_cli.keychain_opener(store))
+        if args.group == "backup":
+            return backup_cli.cmd_restore(
+                home, args.student, backup_cli.keychain_opener(store), args.date, args.drive_root, args.alias
+            )
         if args.group == "lock":
             return _cmd_lock(args, home)
         if args.group == "log":

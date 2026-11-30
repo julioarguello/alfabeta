@@ -46,7 +46,7 @@ def _fail(reason: str, message: str) -> int:
     return EXIT_INVALID
 
 
-def _locked(lock: state.Lock, body: Callable[[], int]) -> int:
+def locked(lock: state.Lock, body: Callable[[], int]) -> int:
     """Run `body` under the student's and the browser lock (FR-024a), or inside the run that holds them."""
     run = os.environ.get(state.RUN_ENV)
     lease = lock.lease()
@@ -150,7 +150,7 @@ def cmd_password(
             return _fail(str(StopReason.INVALID_CONFIG), str(err))
         return EXIT_OK
 
-    return _locked(lock, body)
+    return locked(lock, body)
 
 
 _AGENT_REFUSALS = {

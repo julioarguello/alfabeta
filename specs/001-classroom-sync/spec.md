@@ -305,6 +305,20 @@ for the final implementation.
     piece was made with is spec 009's check (SC-005): until it is done as an editor, a standing
     rule in a prompt is treated as readable by the student.
 
+### Session 2026-11-30
+
+- Q: If the student's data home on the Mac were lost, what keeps alfabeta in control of the sync?
+  → A: A backup in the student's Drive, a restore, and a brake. The operator, 2026-11-30: «si los
+  datos del programa [la carpeta oculta] se borrasen, ¿qué pasaría con todo esto? ¿Perderíamos el
+  control de la sincronización? Cuidado con eso» and, on what to copy, «sí, cópialas» for the
+  working folders `reference/` and `quarantine/` (julioarguello/alfabeta#309).
+  - Read from the code the same day: losing `decisions.json` loses the family's decisions, which
+    nothing rebuilds; losing `state.json` makes the next `classroom apply` take every file as new,
+    rename the copy already in the base folder to «… (anterior <date>)» and place a second one
+    beside it, for every file of the year.
+  - FR-035a builds the backup and the restore, and the brake that stops a run with no state over a
+    base folder that already holds copies. Constitution 2.13.0, principle II, names the backup.
+
 ## User Scenarios & Testing *(mandatory)*
 
 The actors are **the family** (the parent who configures and launches alfabeta), **the student**
@@ -1133,6 +1147,31 @@ Example of the resulting structure (invented names):
   family session's on the Mac — takes the student's lease there before reading or writing it. Two
   copies of a student's state that can both be written MUST NOT exist. A Mac session reaches the
   home with `runner home pull`/`push` (research R19).
+- **FR-035a**: A student's data home on the Mac MUST have a backup in the student's Drive, and a
+  run MUST NOT place copies without its state (constitution II; julioarguello/alfabeta#309).
+  - **What**: the records — `config.toml`, `state.json`, `decisions.json`, `log.jsonl`,
+    `study-pack.json`, `google/accounts.json` and `google/delivery.json` — as one dated snapshot, so
+    the state and the decisions always come back from the same moment; and the family's working
+    folders `reference/` and `quarantine/`. Never the read profile (the school session), anything of
+    the keychain, or `notebook-refresh.json` (spec 005 keeps it off Drive).
+  - **Where**: `.alfabeta/backup/<student>/` in the alfabeta folder of the student's Drive, through
+    spec 004's connection with the account whose role is `student`. Snapshots are
+    `records/records-<YYYYMMDD>.json`, one a day (a later push the same day replaces that day's), the
+    newest 14 kept; the folders' files are `files/<md5>`, uploaded only when no file of that content
+    is there, and never deleted, so a file the family removes on the Mac stays recoverable.
+  - **When**: `alfabeta backup push`, and at the end of every `classroom refresh` that placed its
+    read; a push that fails warns and does not fail the read. A home whose state or decisions are
+    missing or unreadable is never pushed: a broken home never replaces a good snapshot.
+  - **Restore**: `alfabeta backup restore` writes the newest snapshot that reads whole (or the one of
+    `--date`) into a home that holds neither state nor decisions, and refuses any other: the backup
+    is a copy, never a second home that runs write (FR-035). It keeps a `config.toml` already there,
+    and works without one given the Drive folder and the account's alias, whose link the keychain
+    still holds. The folders' files come back where they are missing, each checked against its
+    checksum. What it cannot bring back it says: the accounts' links if the keychain went too, the
+    school password, and the sign-ins.
+  - **Brake**: `classroom plan` and `classroom apply` stop with `no_state` when the state file is
+    missing while the base folder already holds a topic's `classroom/` folder, and the notice says to
+    restore. A first run, over a base folder with no copies yet, is not stopped.
 - **FR-036**: The runner's outputs MUST be only its data home; the agenda (FR-020), written to the
   school-year folder in Drive through alfabeta's own Google connection (spec 004, with the
   credential of FR-033a) and counted as written only when Drive confirms it; and the calendar, once

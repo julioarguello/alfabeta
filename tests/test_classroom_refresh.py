@@ -232,6 +232,8 @@ class FakeSteps:
             }
         if args[:2] == ["classroom", "apply"]:
             return {"result": "ok", "added": 2, "changed": 0}
+        if args[:2] == ["backup", "push"]:
+            return {"ok": True, "snapshot": "records-20261130.json", "files": {"uploaded": 3, "held": 5}}
         return {}
 
 
@@ -312,7 +314,12 @@ def test_a_full_read_collects_plans_and_applies_once(tmp_path: Path) -> None:
     assert result["ok"] and result["outcome"] == "ok" and result["started_by"] == "schedule"
     assert result["apply"] == {"added": 2, "changed": 0, "pending_decisions": 1}
     assert result["capture"]["collected"] == 1
-    assert [c[0][:2] for c in steps.calls] == [["download", "collect"], ["classroom", "plan"], ["classroom", "apply"]]
+    assert [c[0][:2] for c in steps.calls] == [
+        ["download", "collect"],
+        ["classroom", "plan"],
+        ["classroom", "apply"],
+        ["backup", "push"],  # the data home's backup after a placed read (spec 001 FR-035a)
+    ]
     run = container.requests[0]["run"]
     assert {c[1] for c in steps.calls} == {run}
     assert sorted(p.name for p in (tmp_path / "downloads").iterdir()) == [
@@ -395,7 +402,7 @@ def test_docker_down_or_no_image_is_docker_unavailable(tmp_path: Path) -> None:
 def test_a_partial_read_still_applies_what_was_read(tmp_path: Path) -> None:
     end = {"event": "end", "outcome": "partial", "reason": "session_expired", "classes": {"read": 1, "failed": 2}}
     result, _, steps, _ = _go(tmp_path, FakeContainer(end))
-    assert result["outcome"] == "partial" and len(steps.calls) == 3
+    assert result["outcome"] == "partial" and len(steps.calls) == 4
 
 
 def test_a_held_lock_is_lock_busy(tmp_path: Path) -> None:
@@ -477,7 +484,7 @@ def test_a_failed_step_stops_the_run_and_tells_the_family(tmp_path: Path, fail: 
 def test_an_ok_read_of_no_class_still_plans_and_applies(tmp_path: Path) -> None:
     end = {"event": "end", "outcome": "ok", "reason": None, "classes": {"read": 0, "failed": 0}}
     result, notifier, steps, _ = _go(tmp_path, FakeContainer(end))
-    assert result["outcome"] == "ok" and len(steps.calls) == 3 and notifier.texts == []
+    assert result["outcome"] == "ok" and len(steps.calls) == 4 and notifier.texts == []
 
 
 def test_the_log_line_carries_how_long_the_read_took(tmp_path: Path) -> None:
@@ -582,7 +589,7 @@ def test_the_plans_downloads_are_fetched_and_placed_before_apply(tmp_path: Path)
     second = container.requests[1]
     assert second["signin"] is False and second["password"] is None and second["run"] == container.requests[0]["run"]
     assert [d["attachment"] for d in second["fetch"]] == ["f1", "f2"] and "batch" not in second["fetch"][0]
-    assert [c[0][1] for c in steps.calls] == ["collect", "plan", "apply"]
+    assert [c[0][1] for c in steps.calls] == ["collect", "plan", "apply", "push"]
     assert not list(data.glob("classroom-out-*"))
 
 
@@ -633,7 +640,7 @@ def test_a_session_gone_in_the_first_pass_skips_the_second(tmp_path: Path) -> No
     container = FakeContainer(end, brings=frozenset({"f1"}))
     result, _, steps, _ = _go(tmp_path, container, steps=steps)
     assert len(container.requests) == 1 and result["capture"]["attachments"]["not_brought"] == 1
-    assert [c[0][1] for c in steps.calls] == ["collect", "plan", "apply"]
+    assert [c[0][1] for c in steps.calls] == ["collect", "plan", "apply", "push"]
 
 
 def test_a_name_with_a_way_out_is_never_moved(tmp_path: Path) -> None:
@@ -669,7 +676,7 @@ def test_a_second_pass_that_dies_still_applies(tmp_path: Path) -> None:
     steps = FakeSteps(downloads=[_download("i1", "f1", "a.pdf")])
     result, _, steps, _ = _go(tmp_path, FakeContainer(OK, fetch_dies=True), steps=steps)
     assert result["outcome"] == "ok" and result["capture"]["attachments"]["not_brought"] == 1
-    assert [c[0][1] for c in steps.calls] == ["collect", "plan", "apply"]
+    assert [c[0][1] for c in steps.calls] == ["collect", "plan", "apply", "push"]
 
 
 def test_the_refused_hosts_reach_the_log(tmp_path: Path) -> None:
@@ -769,7 +776,7 @@ def test_a_symlink_loop_in_out_is_not_brought_and_apply_runs(tmp_path: Path) -> 
     steps = FakeSteps(downloads=[_download("i1", "f1", "a.pdf")])
     result, _, steps, data = _go(tmp_path, FakeContainer(OK, plant=plant), steps=steps)
     assert result["outcome"] == "ok" and result["capture"]["attachments"]["brought"] == 0
-    assert [c[0][1] for c in steps.calls] == ["collect", "plan", "apply"]
+    assert [c[0][1] for c in steps.calls] == ["collect", "plan", "apply", "push"]
     assert not list(data.glob("classroom-out-*"))
 
 
@@ -907,6 +914,8 @@ def test_the_family_sees_one_line_per_step(tmp_path: Path) -> None:
         "fetching 1 attachment …",
         "✓ attachments: 1 brought, 0 not brought, 0 refused",
         "placing in Drive …",
+        "backing up to Drive …",
+        "✓ backup in Drive: 3 new files",
     ]
     assert not any(ACCOUNT in line or PASSWORD in line for line in lines)
 
@@ -1020,7 +1029,7 @@ def test_a_browser_that_crashed_midway_keeps_what_was_read_and_starts_no_second_
     steps = FakeSteps(downloads=[_download("i1", "f1", "a.pdf")])
     result, notifier, steps, data = _go(tmp_path, container, steps=steps)
     assert result["ok"] and result["outcome"] == "partial" and result["reason"] == "browser_crashed"
-    assert len(steps.calls) == 3 and notifier.texts == []
+    assert len(steps.calls) == 4 and notifier.texts == []
     # The plan asked for an attachment; no attachments pass ran, and apply notes it «no traído».
     assert [r for r in container.requests if "fetch" in r] == []
     assert result["capture"]["attachments"] == {"brought": 0, "not_brought": 1, "refused": 0}
@@ -1258,3 +1267,31 @@ def test_a_retry_skipped_for_a_sleep_before_the_container_is_mac_asleep(tmp_path
     result, _, _, data = _go(tmp_path, container, clock=clock)
     assert result["reason"] == "mac_asleep" and len(container.requests) == 1
     assert "retried" not in _read_line(data)
+
+
+def test_a_placed_read_backs_the_home_up_and_its_log_line_says_so(tmp_path: Path) -> None:
+    """Spec 001 FR-035a: the push runs after apply, inside the run; its counts go to the log line."""
+    _, _, steps, data = _go(tmp_path, FakeContainer(OK))
+    assert steps.calls[-1][0][:2] == ["backup", "push"] and steps.calls[-1][1] == steps.calls[-2][1]
+    assert _log(data)[-1]["backup"] == {"result": "ok", "snapshot": "records-20261130.json", "uploaded": 3}
+
+
+def test_a_backup_that_fails_only_warns_and_the_read_stands(tmp_path: Path) -> None:
+    cfg = _cfg(tmp_path)
+    lines: list[str] = []
+    deps, notifier, _ = _deps(FakeContainer(OK), steps=FakeSteps(fail="push"))
+    deps = dataclasses.replace(deps, say=lines.append)
+    result = refresh.refresh(cfg, state.Lock(tmp_path / "home", cfg.data_dir), deps, None)
+    assert result["ok"] and result["outcome"] == "ok" and notifier.texts == []
+    assert _log(cfg.data_dir)[-1]["backup"] == {"result": "failed", "reason": "drive_not_mounted"}
+    assert lines[-1] == "⚠ backup not made (drive_not_mounted); the read stands, the next one tries again"
+
+
+def test_a_backup_step_that_answers_nothing_counts_as_not_made(tmp_path: Path) -> None:
+    class Silent(FakeSteps):
+        def __call__(self, args: list[str], run: str) -> dict[str, Any]:
+            return {} if args[:2] == ["backup", "push"] else super().__call__(args, run)
+
+    result, _, _, data = _go(tmp_path, FakeContainer(OK), steps=Silent())
+    assert result["outcome"] == "ok"
+    assert _log(data)[-1]["backup"] == {"result": "failed", "reason": "unexpected_ui"}

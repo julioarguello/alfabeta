@@ -227,7 +227,7 @@ item, without student data), `unknown_statuses`, `pending_decisions`, `full_revi
 `classroom apply --review-incomplete` was passed, #290), `result` (`ok` ·
 `partial` · `stopped`) and `reason` (of the stop or of a `partial` one. A stop in the browser —session expired, challenge or unexpected interface— before capturing any class leaves the run `stopped` without writing to the student's folder; after capturing at least one, `classroom apply` applies those already captured, leaves the class of the `stop` capture unapplied and the result is `partial` with that reason. The same in both modes. Drive not mounted, lock busy or invalid configuration always stop before writing) (`session_expired`, `challenge`,
 `unexpected_ui`, `timeout`, `drive_not_mounted`, `lock_busy`, `lock_not_held`,
-`invalid_config`, `idle`, and, for the unattended runner, `account_blocked` (the API refuses the
+`invalid_config`, `idle`, `no_state` (no state file while the base folder holds copies, FR-035a), and, for the unattended runner, `account_blocked` (the API refuses the
 account), `drive_write_failed` (the agenda upload was not confirmed) and `store_unavailable` (the
 vault or the data home could not be reached)). A runner's line also carries `session_version` (the
 number of the stored secret's version it used, never its value; a later run that stops with the

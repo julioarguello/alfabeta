@@ -81,6 +81,8 @@ ADVICE = {
     "browser_crashed": "mira la memoria de Docker: cierra otros contenedores o súbela en Docker Desktop",
     # A closed lid sleeps the Mac with no external display, on power too; no assertion keeps it awake.
     "mac_asleep": "deja el Mac abierto y encendido mientras dura la lectura",
+    # The state file is gone and the base folder holds copies (spec 001 FR-035a, #309).
+    "no_state": "recupera la copia de seguridad con `backup restore`",
 }
 # Below this much available memory in Docker the read is not started (FR-028). Measured 2026-11-19
 # (#268, research S16): with 1213 MB available — read as here, by a short container of the image
@@ -355,7 +357,11 @@ def _locked(
             {"type": "classroom_refresh", "run": run, "started_by": started_by}
             | {k: result.get(k) for k in ("outcome", "reason", "capture", "blocked")}
             | {"seconds": logged.get("seconds")}
-            | {k: logged[k] for k in ("refused_hosts", "attachments_pass", "step", "memory", "retried") if k in logged}
+            | {
+                k: logged[k]
+                for k in ("refused_hosts", "attachments_pass", "step", "memory", "retried", "backup")
+                if k in logged
+            }
             | {"mac": mac | {"slept_s": round(run_meter.slept())}}
             | _first_pass(logged.get("first_pass", []))
         )
@@ -509,6 +515,7 @@ def _read(
     if failed is not None:
         code = str(failed.get("reason") or StopReason.UNEXPECTED_UI)
         return _stop(cfg, deps, code) | {"capture": capture, "blocked": blocked}
+    _backup(deps, run, logged)
     outcome = "ok" if end.get("outcome") == "ok" else "partial"
     return {
         "ok": True,
@@ -519,6 +526,21 @@ def _read(
         | {"pending_decisions": len(planned.get("pending_decisions", []))},
         "blocked": blocked,
     }
+
+
+def _backup(deps: Deps, run: str, logged: dict[str, Any]) -> None:
+    """The data home's backup after a placed read (spec 001 FR-035a): a failure warns, the read stands."""
+    _say(deps, "backing up to Drive …")
+    pushed = deps.steps(["backup", "push"], run)
+    if _failed(pushed) or not pushed.get("ok"):
+        reason = str(pushed.get("reason") or StopReason.UNEXPECTED_UI)
+        logged["backup"] = {"result": "failed", "reason": reason}
+        _say(deps, f"{WARN} backup not made ({reason}); the read stands, the next one tries again")
+        return
+    files = cast("dict[str, Any]", pushed.get("files") or {})
+    uploaded = int(files.get("uploaded", 0))
+    logged["backup"] = {"result": "ok", "snapshot": pushed.get("snapshot"), "uploaded": uploaded}
+    _say(deps, f"{OK} backup in Drive: {_counted(uploaded, 'new file', 'new files')}")
 
 
 def _review_incomplete(planned: dict[str, Any], logged: dict[str, Any]) -> bool:

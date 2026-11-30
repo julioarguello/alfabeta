@@ -417,10 +417,21 @@ class ScopedDrive:
         return found
 
     def _trash(self, file_id: str) -> None:
-        """Put one of alfabeta's own conversions in Drive's trash; only `convert` calls it."""
+        """Put one of alfabeta's own files in Drive's trash; only `convert` and `trash_backup` call it."""
         body = json.dumps({"trashed": True}).encode()
         self._call("PATCH", f"{API}/{file_id}?fields=id", body, "application/json")
         self._tree.pop(file_id, None)
+
+    def trash_backup(self, file_id: str) -> None:
+        """Put one of the data home's backup files in Drive's trash (spec 001 FR-035a).
+
+        Only a snapshot past the newest the backup keeps goes there; a file that does not carry the
+        backup's property is refused.
+        """
+        self._inside(file_id)
+        if self._tree[file_id].prop("alfabeta") != "backup":
+            raise DriveError("only a file of the backup goes to the trash")
+        self._trash(file_id)
 
     def share_reader(self, file_id: str, address: str) -> None:
         """Let one account read one file, without mailing it (spec 005 FR-011, research R9)."""
