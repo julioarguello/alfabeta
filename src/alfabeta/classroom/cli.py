@@ -46,14 +46,17 @@ def _fail(reason: str, message: str) -> int:
     return EXIT_INVALID
 
 
-def _locked(lock: state.Lock, body: Callable[[], int]) -> int:
-    """Run `body` under the student's and the browser lock (FR-024a), or inside the run that holds them."""
+def locked(lock: state.Lock, body: Callable[[], int], idle_minutes: int = _IDLE_MINUTES) -> int:
+    """Run `body` under the student's and the browser lock (FR-024a), or inside the run that holds them.
+
+    A lock it takes is released after `idle_minutes` without a renewal; `body` does not renew it.
+    """
     run = os.environ.get(state.RUN_ENV)
     lease = lock.lease()
     if run and lease is not None and lease.get("run") == run and lock.held():
         return body()
     try:
-        taken = lock.take(RunMode.INTERACTIVE, _IDLE_MINUTES)
+        taken = lock.take(RunMode.INTERACTIVE, idle_minutes)
     except state.LockError as err:
         return _fail(str(err.reason), str(err))
     try:
@@ -150,7 +153,7 @@ def cmd_password(
             return _fail(str(StopReason.INVALID_CONFIG), str(err))
         return EXIT_OK
 
-    return _locked(lock, body)
+    return locked(lock, body)
 
 
 _AGENT_REFUSALS = {

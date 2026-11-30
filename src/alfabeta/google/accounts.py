@@ -133,8 +133,13 @@ def link_account(
 
 def access_token(config: StudentConfig, alias: str, store: TokenStore, transport: HttpTransport) -> str:
     """A fresh access token for a linked account, or LinkError with its status."""
-    client = load_client(store, config.student)
-    refresh = store.get(token_key(config.student, alias))
+    return student_access_token(config.student, alias, store, transport)
+
+
+def student_access_token(student: str, alias: str, store: TokenStore, transport: HttpTransport) -> str:
+    """The same, from the keychain alone: a restore runs with the student's configuration gone (FR-035a)."""
+    client = load_client(store, student)
+    refresh = store.get(token_key(student, alias))
     if refresh is None:
         raise LinkError("no_token")
     try:

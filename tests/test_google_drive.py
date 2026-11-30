@@ -278,3 +278,22 @@ def test_a_share_is_counted_only_when_drive_answers_writer(tmp_path: Path):
     assert err.value.status == 403
     with pytest.raises(DriveError):
         drive.share_writer("ficha-1", "familia@example.com")  # a file is never shared this way
+
+
+def test_only_a_file_of_the_backup_goes_to_the_trash(tmp_path: Path):
+    """Spec 001 FR-035a: a snapshot past the newest the backup keeps; nothing else is trashed."""
+    drive, t = opened(tmp_path)
+    old = {**file("viejo", "tema-1", "records-20261101.json"), "properties": {"alfabeta": "backup"}}
+    t.responses += [json_response(200, {"files": [old]}), json_response(200, {"id": "viejo"})]
+    drive.listing("tema-1")
+    drive.trash_backup("viejo")
+    method, url, _, body = t.calls[-1]
+    assert (method, url.split("?")[0].rsplit("/", 1)[-1]) == ("PATCH", "viejo")
+    assert json.loads(body or b"{}") == {"trashed": True}
+    assert not drive.contains("viejo")
+    calls = len(t.calls)
+    with pytest.raises(DriveError):
+        drive.trash_backup("ficha-1")  # the family's file, no backup property
+    with pytest.raises(OutsideFolderError):
+        drive.trash_backup("fuera")
+    assert len(t.calls) == calls

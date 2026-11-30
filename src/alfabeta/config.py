@@ -420,6 +420,11 @@ def validate(
     return list(dict.fromkeys(problems))
 
 
+def valid_student(student: str) -> bool:
+    """Whether `student` can name a student's folder: lowercase ASCII, no path."""
+    return bool(_NAME.fullmatch(student))
+
+
 def student_root(home: Path, student: str) -> Path:
     """The student's folder in `home`, without reading their configuration."""
     if not _NAME.fullmatch(student):

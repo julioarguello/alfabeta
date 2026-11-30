@@ -27,7 +27,7 @@ Rationale: the first student is the first *tenant*, not the product.
 |---|---|---|---|
 | **Template** | Structure and example values (`changeme`) documenting every key | Repo (`template.*`) | Yes, the only one |
 | **Student configuration** | Name, school year, school, subjects, paths, calendar, accounts | Outside the repo or ignored by git | Never |
-| **Data and secrets** | Downloads, captures, PDFs, sessions and cookies, tokens, notebook and event ids | Local data folder and the system keychain; for a cloud run a spec names (IX), that project's secret store (the vault of III) and one state folder inside the alfabeta folder of the student's Drive | Never |
+| **Data and secrets** | Downloads, captures, PDFs, sessions and cookies, tokens, notebook and event ids | Local data folder and the system keychain; for a cloud run a spec names (IX), that project's secret store (the vault of III) and one state folder inside the alfabeta folder of the student's Drive; a backup of the data home's records in that same state folder (below) | Never |
 
 - The template MUST mirror every real configuration line by line (*template mirroring*): every key
   the code reads MUST be declared in the template, and an undeclared key is an error at start-up,
@@ -42,6 +42,12 @@ Rationale: the first student is the first *tenant*, not the product.
   Mac for the cloud goes straight to the cloud's store without touching the Mac's disk or keychain.
   The one exception is an OAuth client file downloaded from Google, read once by the command that
   links an account and deleted right after, the same way spec 004 loads the Mac's own client.
+- The data home's records (configuration, state, decisions, log and the family's working folders)
+  MUST have a backup in the state folder of the student's Drive, reached through alfabeta's own
+  Google connection (spec 001 FR-035a; asked by the family on 2026-11-30, #309). It is a dated,
+  read-only copy, never a second home that runs write: it is restored only into a home that holds no
+  state. It never holds a secret, a session or a cookie: those stay on the Mac (above), and a restore
+  leaves the family to link the accounts, store the password and sign in again.
 - An automatic guardrail (pre-commit hook and CI test) MUST prevent pushing real names, emails,
   personal paths or ids. The guardrail MUST have cases that prove it fires.
 
@@ -355,4 +361,4 @@ en euskera y el castellano es una utility»), and noted that he prints in greysc
   MUST verify compliance with this constitution. Complexity that departs from IX MUST be justified
   in writing. The operator may stop, revert or take back any approval at any time.
 
-**Version**: 2.12.0 | **Ratified**: 2026-10-25 | **Last Amended**: 2026-11-18
+**Version**: 2.13.0 | **Ratified**: 2026-10-25 | **Last Amended**: 2026-11-30

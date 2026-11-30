@@ -191,6 +191,7 @@ class StopReason(StrEnum):
     UNREACHABLE = "unreachable"
     MAC_ASLEEP = "mac_asleep"  # the Mac slept: before the read, or through an `unreachable` (FR-015)
     DISABLED = "disabled"
+    NO_STATE = "no_state"  # no state file while the base folder holds copies: restore it (FR-035a, #309)
 
 
 @dataclass(frozen=True)

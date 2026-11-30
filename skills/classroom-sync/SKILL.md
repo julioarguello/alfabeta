@@ -90,6 +90,10 @@ Below, `alfabeta <command>` stands for that line.
    no more classes and go on to step 7 with what you have; the run ends `partial` with that reason.
    `complete: false` means some page did not load; the next run reads it again.
 7. **Match the topics.** `alfabeta classroom plan` (with `--subject <short name>` when the family asked for one).
+   `no_state` from `plan` or `apply` means the student's state file is gone while the base folder holds copies
+   (spec 001 FR-035a): stop, write nothing and tell the family to run `alfabeta backup restore --student <id>`
+   (README, «If the student's data folder is lost»). Never recreate the state or the decisions by hand, and never
+   run `backup start-empty` yourself: it is the family's call, and the next run renames every copy of the year.
    For each `topic_match` pending, propose the book topic it covers, copying the entry's `title` and
    `book_topics` into the proposal, or a rejected match reopens on every run:
    ```json
@@ -168,7 +172,9 @@ Below, `alfabeta <command>` stands for that line.
     it and go on. Every
     apply also rewrites the school year's `agenda.md` and `agenda.json` if they changed; after a
     correction alone, `alfabeta agenda build`, inside a run (`lock take`), does the same without
-    applying. Then `alfabeta lock release`.
+    applying. Then `alfabeta backup push` inside the run, which backs the student's data folder up to
+    their Drive (spec 001 FR-035a); a failed push stops nothing: say it and go on. Then
+    `alfabeta lock release`.
 12. **Report** to the family, in Spanish: what was placed and where, what waits for them (unlinked
     classes, topics to confirm, attachments not fetched, each with its link), the exams detected
     with their dates, and why a run was `partial`. The agenda is `<school year>/agenda.md`.
