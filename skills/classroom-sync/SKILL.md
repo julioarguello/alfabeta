@@ -178,6 +178,10 @@ Below, `alfabeta <command>` stands for that line.
 12. **Report** to the family, in Spanish: what was placed and where, what waits for them (unlinked
     classes, topics to confirm, attachments not fetched, each with its link), the exams detected
     with their dates, and why a run was `partial`. The agenda is `<school year>/agenda.md`.
+    If a line at its top says «La lectura programada de Classroom no arranca» (spec 006 FR-015b), tell
+    the family and check the agent: `launchctl print gui/$(id -u)/<label>` for the label
+    `classroom agent install` prints; reinstalling it (`alfabeta classroom agent install --student <id>`)
+    clears the line until the next time a scheduled read does not start.
     alfabeta's own lines are English, each with its Madrid time (constitution 2.12.0): the report
     says what they say in Spanish, it does not paste them.
 

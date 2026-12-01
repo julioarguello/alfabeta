@@ -48,7 +48,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol, cast
 
 from alfabeta import state
-from alfabeta.classroom import awake
+from alfabeta.classroom import awake, watchdog
 from alfabeta.classroom.container import ContainerError
 from alfabeta.classroom.password import PasswordStore
 from alfabeta.downloads import inbox_path
@@ -213,9 +213,9 @@ def _say(deps: Deps, line: str) -> None:
         deps.say(line)
 
 
-DAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+DAYS = watchdog.DAYS
 # The agent starts `uv run` a few seconds after its minute: `wait_minutes = 0` must not skip every run.
-GRACE_MINUTES = 10
+GRACE_MINUTES = watchdog.GRACE_MINUTES
 
 
 def in_hours(times: Mapping[str, str], wait_minutes: int, now: dt.datetime) -> bool:
@@ -273,14 +273,19 @@ def refresh(cfg: RefreshConfig, lock: state.Lock, deps: Deps, run_env: str | Non
     """The whole container read; returns the command's JSON result (`ok`, `outcome`, `reason`, …)."""
     started_by = deps.started_by if deps.started_by in STARTED_BY else "command"
     result: dict[str, Any] = {"ok": False, "started_by": started_by, "outcome": "stopped", "reason": None}
-    if not cfg.profile_read:
-        return result | {"reason": str(StopReason.DISABLED)}
-    if started_by == "schedule" and not in_hours(cfg.times, cfg.wait_minutes, deps.now or dt.datetime.now()):
+    now = deps.now or dt.datetime.now()
+    if started_by == "schedule" and not in_hours(cfg.times, cfg.wait_minutes, now):
+        watchdog.skipped(cfg.data_dir, now)  # the watchdog names it: the Mac slept through the window
         state.StateStore(cfg.data_dir).log(
             {"type": "classroom_refresh", "run": None, "started_by": started_by, "outcome": "skipped"}
             | {"reason": "outside_hours"}
         )
         return result | {"ok": True, "outcome": "skipped", "reason": "outside_hours"}
+    if started_by == "schedule":
+        # It started: the watchdog (#307) expects the next time, whatever this read comes to.
+        watchdog.expect(cfg.data_dir, cfg.student, cfg.times, cfg.wait_minutes, now)
+    if not cfg.profile_read:
+        return result | {"reason": str(StopReason.DISABLED)}
     clocks = deps.clocks or awake.clocks
     run_meter = awake.SleepMeter(clocks)
     mac: dict[str, int] = {}

@@ -17,7 +17,7 @@ from typing import Any, cast
 import pytest
 
 from alfabeta import __main__, config
-from alfabeta.classroom import agent, cli
+from alfabeta.classroom import agent, cli, watchdog
 from alfabeta.classroom.agent import ClassroomAgent, ClassroomAgentSpec
 from tests.conftest import CONFIG
 
@@ -46,6 +46,9 @@ class FakeLaunchctl:
         self.calls.append(("bootout", job))
         return True
 
+    def loaded(self, job: str) -> bool:
+        return True
+
 
 def _bench(tmp_path: Path, tools: tuple[str, ...] = ("uv", "docker"), refuse: bool = False) -> ClassroomAgent:
     found = {"uv": "/opt/homebrew/bin/uv", "docker": "/usr/local/bin/docker"}
@@ -63,14 +66,13 @@ def _spec(tmp_path: Path, times: dict[str, str] | None = None) -> ClassroomAgent
 
 
 def _plist(made: ClassroomAgent) -> dict[str, Any]:
-    (path,) = list(made.agents_dir.glob("*.plist"))
-    return plistlib.loads(path.read_bytes())
+    return plistlib.loads((made.agents_dir / f"{agent.label(STUDENT)}.plist").read_bytes())
 
 
 def test_the_plist_runs_refresh_at_each_schedule_time(tmp_path: Path) -> None:
     made = _bench(tmp_path)
     out = made.install(_spec(tmp_path))
-    assert out == {"ok": True, "agent": "installed", "label": agent.label(STUDENT), "times": 5}
+    assert out == {"ok": True, "agent": "installed", "watchdog": "installed", "label": agent.label(STUDENT), "times": 5}
     job = _plist(made)
     assert job["ProgramArguments"][-4:] == ["classroom", "refresh", "--student", STUDENT]
     # An Apple binary first, so a Homebrew upgrade of `uv` does not leave the job refused (#306).
@@ -92,7 +94,10 @@ def test_the_plist_runs_refresh_at_each_schedule_time(tmp_path: Path) -> None:
     ]
     assert "RunAtLoad" not in job  # a session that starts is not a scheduled time
     assert job["StandardOutPath"] == str(tmp_path / "data" / agent.LOG)
-    assert cast("FakeLaunchctl", made.launchctl).calls == [("bootstrap", f"{agent.label(STUDENT)}.plist")]
+    assert cast("FakeLaunchctl", made.launchctl).calls == [
+        ("bootstrap", f"{agent.label(STUDENT)}.plist"),
+        ("bootstrap", f"{watchdog.label(STUDENT)}.plist"),
+    ]
 
 
 def test_the_label_names_no_student() -> None:
@@ -105,16 +110,16 @@ def test_an_unchanged_install_touches_nothing_and_a_change_reloads(tmp_path: Pat
     made.install(_spec(tmp_path))
     assert made.install(_spec(tmp_path))["agent"] == "unchanged"
     calls = cast("FakeLaunchctl", made.launchctl).calls
-    assert len(calls) == 1
+    assert len(calls) == 2
     made.install(_spec(tmp_path, TIMES | {"thursday": "17:00"}))
-    assert [c[0] for c in calls] == ["bootstrap", "bootout", "bootstrap"]
+    assert [c[0] for c in calls] == ["bootstrap", "bootstrap", "bootout", "bootstrap", "bootout", "bootstrap"]
     assert len(_plist(made)["StartCalendarInterval"]) == 6
 
 
 def test_an_agent_installed_to_spawn_uv_itself_is_rewritten_and_reloaded(tmp_path: Path) -> None:
     made = _bench(tmp_path)
     made.install(_spec(tmp_path))
-    (path,) = list(made.agents_dir.glob("*.plist"))
+    path = made.agents_dir / f"{agent.label(STUDENT)}.plist"
     job = plistlib.loads(path.read_bytes())
     job["ProgramArguments"] = job["ProgramArguments"][1:]  # as installed before #306: `uv` is the program
     path.write_bytes(plistlib.dumps(job, sort_keys=True))
@@ -129,6 +134,10 @@ def test_uninstall_removes_it_and_again_changes_nothing(tmp_path: Path) -> None:
     made = _bench(tmp_path)
     made.install(_spec(tmp_path))
     assert made.remove(STUDENT)["agent"] == "removed" and not list(made.agents_dir.glob("*.plist"))
+    assert [c for c in cast("FakeLaunchctl", made.launchctl).calls if c[0] == "bootout"] == [
+        ("bootout", agent.label(STUDENT)),
+        ("bootout", watchdog.label(STUDENT)),
+    ]
     assert made.remove(STUDENT) == {"ok": True, "agent": "unchanged", "label": agent.label(STUDENT), "removed": False}
 
 

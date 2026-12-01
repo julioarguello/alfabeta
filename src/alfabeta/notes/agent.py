@@ -63,6 +63,10 @@ class Launchctl(Protocol):
         """Unload the job by label; False also when it was not loaded."""
         ...
 
+    def loaded(self, job: str) -> bool:
+        """Whether the job is loaded."""
+        ...
+
 
 @dataclass(frozen=True)
 class SystemLaunchctl:
@@ -78,6 +82,10 @@ class SystemLaunchctl:
     def bootout(self, job: str) -> bool:
         """`launchctl bootout gui/<uid>/<label>`."""
         return self.run(["launchctl", "bootout", f"gui/{self.uid}/{job}"], None).returncode == 0
+
+    def loaded(self, job: str) -> bool:
+        """`launchctl print gui/<uid>/<label>`: 0 when loaded, 113 when not."""
+        return self.run(["launchctl", "print", f"gui/{self.uid}/{job}"], None).returncode == 0
 
 
 @dataclass(frozen=True)

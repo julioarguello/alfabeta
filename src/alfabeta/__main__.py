@@ -43,6 +43,7 @@ from alfabeta.classroom import awake as classroom_awake
 from alfabeta.classroom import cli as classroom_cli
 from alfabeta.classroom import password as classroom_password
 from alfabeta.classroom import refresh as classroom_refresh
+from alfabeta.classroom import watchdog as classroom_watchdog
 from alfabeta.classroom.agent import ClassroomAgentSpec
 from alfabeta.classroom.container import DockerReadContainer
 from alfabeta.exam import cli as exam_cli
@@ -514,7 +515,8 @@ def _agenda_builder(
         decisions=store.decisions(),
         state=current,
         captured=agenda.capture_instants(plan.latest_captures(data_dir / "captures")),
-        notices=refresh.agenda_notices(data_dir),  # spec 005 FR-019 and FR-018a, while either lasts
+        # spec 005 FR-019 and FR-018a, and spec 006 FR-015b (#307), while each lasts
+        notices=refresh.agenda_notices(data_dir) + classroom_watchdog.agenda_notices(data_dir, dt.datetime.now()),
         reports=reports,
     )
 
@@ -1130,6 +1132,7 @@ def main(argv: list[str] | None = None) -> int:
                 agent_cfg.tools_repository,
                 agent_cfg.data_dir.resolve(),
                 agent_cfg.schedule_times,
+                agent_cfg.schedule_wait_minutes,
             )
             return classroom_cli.cmd_agent("install", spec, profile_read=agent_cfg.profile_read)
         if args.group == "classroom" and args.verb == "refresh":
