@@ -274,6 +274,16 @@ names and response shapes are a starting point, not a measurement of this accoun
   first (every list paged, every item and attachment the student sees), then speed; the request
   shape is not to be traded against either.
 
+### Session 2026-12-01
+
+- Q: On 2026-11-30 the scheduled read was refused by macOS (#306) and nothing told the family: every
+  notice needs `classroom refresh` to run. What tells them a scheduled read never started? → A: The
+  operator, 2026-12-01 (#307): «arregla lo del aviso». FR-015b: a second launchd job per student,
+  whose program is `/bin/sh` and not `uv`, checks after each time and its window that a read
+  started, and tells the family with a Mac notification and a line at the top of `agenda.md`.
+  Decided with the fix, not asked: a read the family starts by hand does not clear it, since the
+  notice is about the scheduled job; the next scheduled read that starts does.
+
 ## User Scenarios & Testing *(mandatory)*
 
 The actors are **the family** (the parent who configures alfabeta and signs the student's school
@@ -535,6 +545,22 @@ arrives.
   reports it. The family installs the launchd agent that runs those times with
   `classroom agent install --student <id>` and removes it with `classroom agent uninstall --student <id>`,
   as spec 005's `notebook agent` (plan, 2026-11-02).
+- **FR-015b**: *(Added 2026-12-01, #307.)* A scheduled read that never starts MUST NOT go unnoticed:
+  the job refused by macOS, unloaded or deleted, or the Mac asleep or off through the whole window.
+  `classroom agent install` MUST also load a watchdog for the student, a second launchd job whose
+  program is an Apple binary that runs nothing of the clone or of `uv`, so what stops the read does
+  not stop it. It runs at each `[schedule]` time plus the window (`wait_minutes`, at least the grace
+  of 10 minutes) plus 10 minutes, and when the session starts. The install and each scheduled read
+  that starts inside its window (whatever it comes to) record the next time expected; a read
+  started after its window records only that it was late. When the check finds the expected time
+  passed with no read started, it MUST tell the family with a Mac notification, and again at most
+  once a day while no scheduled read starts, naming the student by id, the day and time, and the reason it can read without
+  privileges: `agent_missing` (no plist), `agent_unloaded`, `mac_asleep` (it ran after its window),
+  `spawn_failed`, or else `not_started`. While it lasts, the agenda MUST carry a line at its top
+  (spec 001's agenda notices). A read started by hand does not clear it; the next scheduled read
+  that starts, an install or an uninstall does. An install loads again a job unloaded under an
+  unchanged plist, and a refused load leaves neither job installed. Nothing written names an
+  account or a class.
 - **FR-016**: *(Amendment 2026-11-17: the launcher is not built with the container read; the family
   starts a read with `classroom refresh`.)* The family MUST be able to start a read at any time with `classroom refresh`, and by opening
   a launcher on the Mac that runs it, which the notice's link and the remote view can open.

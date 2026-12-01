@@ -48,6 +48,9 @@ class FakeLaunchctl:
         self.calls.append(("bootout", job))
         return True
 
+    def loaded(self, job: str) -> bool:
+        return True
+
 
 @dataclass
 class Bench:
@@ -206,9 +209,11 @@ def test_launchctl_is_asked_in_the_users_gui_domain():
 
     ctl = SystemLaunchctl(runner, uid=501)
     assert ctl.bootstrap(Path("/tmp/agente.plist")) and ctl.bootout("io.alfabeta.notebook-refresh.abc")
+    assert ctl.loaded("io.alfabeta.notebook-refresh.abc")
     assert seen == [
         ["launchctl", "bootstrap", "gui/501", "/tmp/agente.plist"],
         ["launchctl", "bootout", "gui/501/io.alfabeta.notebook-refresh.abc"],
+        ["launchctl", "print", "gui/501/io.alfabeta.notebook-refresh.abc"],
     ]
 
 

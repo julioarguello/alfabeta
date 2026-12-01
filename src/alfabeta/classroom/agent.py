@@ -14,10 +14,14 @@ The label is `io.alfabeta.classroom-refresh.` and the first 12 hex digits of the
 student id: it carries neither the id nor a name. The job's arguments and log path carry the id,
 never a name, an account or a password. The launcher of FR-016 is not built (amendment of
 2026-11-17): the family starts a read by hand with `classroom refresh`.
+
+Each install also loads the student's watchdog (`watchdog.py`, #307), which tells the family when a
+scheduled read never starts, and writes the time it next expects one; uninstall removes both jobs.
 """
 
 from __future__ import annotations
 
+import datetime as dt
 import hashlib
 import plistlib
 import shutil
@@ -25,6 +29,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from alfabeta.classroom import watchdog
 from alfabeta.notes.agent import LAUNCHER, SYSTEM_PATH, AgentError, Launchctl, SystemLaunchctl
 from alfabeta.state import write_atomic
 
@@ -55,6 +60,7 @@ class ClassroomAgentSpec:
     repository: Path  # `[tools] repository`, the clone `uv run --project` runs
     data_dir: Path  # the student's data folder: the log goes there
     times: Mapping[str, str]  # `[schedule]`: day → "HH:MM", or "" for none that day
+    wait_minutes: int = 0  # `[schedule] wait_minutes`: the window, and so when the watchdog checks
 
 
 def label(student: str) -> str:
@@ -107,14 +113,18 @@ def render(spec: ClassroomAgentSpec, uv: Path, docker: Path) -> str:
 
 @dataclass(frozen=True)
 class ClassroomAgent:
-    """Install and remove one student's agent, in `agents_dir` only."""
+    """Install and remove one student's agent and its watchdog, in `agents_dir` only."""
 
     agents_dir: Path
     launchctl: Launchctl
     which: Callable[[str], str | None] = shutil.which
+    clock: Callable[[], dt.datetime] = dt.datetime.now
 
     def _plist(self, student: str) -> Path:
         return self.agents_dir / f"{label(student)}.plist"
+
+    def _watchdog_plist(self, student: str) -> Path:
+        return self.agents_dir / f"{watchdog.label(student)}.plist"
 
     def _tool(self, name: str, reason: str) -> Path:
         found = self.which(name)
@@ -122,34 +132,57 @@ class ClassroomAgent:
             raise AgentError(reason)
         return Path(found).absolute()  # not resolved: a symlink of a package manager survives its upgrades
 
-    def install(self, spec: ClassroomAgentSpec) -> dict[str, Any]:
-        """Write the plist and load it; rewrite only when it changes."""
-        times = len(calendar(spec.times))
-        uv = self._tool("uv", "no_uv")
-        docker = self._tool("docker", "docker_unavailable")
-        if not spec.repository.is_dir():
-            raise AgentError("no_repository")
-        path, text = self._plist(spec.student), render(spec, uv, docker)
-        job = label(spec.student)
+    def _load(self, path: Path, text: str, job: str) -> str:
+        """Write and load one job; `unchanged` when its plist already holds `text` and it is loaded.
+
+        A job unloaded under an unchanged plist is loaded again: reinstalling is the remedy the
+        watchdog's `agent_unloaded` points to, and it must not only move the watchdog's time.
+        """
         if path.is_file() and path.read_text() == text:
-            return {"ok": True, "agent": "unchanged", "label": job, "times": times}
+            if self.launchctl.loaded(job):
+                return "unchanged"
+            if not self.launchctl.bootstrap(path):
+                raise AgentError("launchctl_failed")
+            return "installed"
         if path.is_file():
             self.launchctl.bootout(job)  # not loaded is fine: the new one replaces it
-        spec.data_dir.mkdir(parents=True, exist_ok=True)  # launchd appends the log, it makes no folder
         write_atomic(path, text)
         if not self.launchctl.bootstrap(path):
             path.unlink()
             raise AgentError("launchctl_failed")
-        return {"ok": True, "agent": "installed", "label": job, "times": times}
+        return "installed"
 
-    def remove(self, student: str) -> dict[str, Any]:
-        """Unload and delete the plist; with none there, nothing changes."""
-        path, job = self._plist(student), label(student)
-        if not path.is_file():
-            return {"ok": True, "agent": "unchanged", "label": job, "removed": False}
-        self.launchctl.bootout(job)
-        path.unlink()
-        return {"ok": True, "agent": "removed", "label": job, "removed": True}
+    def install(self, spec: ClassroomAgentSpec) -> dict[str, Any]:
+        """Write both plists and load them; rewrite only what changes. The watchdog expects the next time."""
+        entries = calendar(spec.times)
+        uv = self._tool("uv", "no_uv")
+        docker = self._tool("docker", "docker_unavailable")
+        if not spec.repository.is_dir():
+            raise AgentError("no_repository")
+        path, job = self._plist(spec.student), label(spec.student)
+        spec.data_dir.mkdir(parents=True, exist_ok=True)  # launchd appends the log, it makes no folder
+        text = watchdog.render(spec.student, spec.data_dir, path, job, entries, spec.wait_minutes, SYSTEM_PATH)
+        try:
+            read = self._load(path, render(spec, uv, docker), job)
+            # Before the watchdog loads: it runs at load, and must not judge a time the install moved past.
+            watchdog.expect(spec.data_dir, spec.student, spec.times, spec.wait_minutes, self.clock())
+            guard = self._load(self._watchdog_plist(spec.student), text, watchdog.label(spec.student))
+        except AgentError:
+            self.remove(spec.student, spec.data_dir)  # `launchctl_failed` leaves nothing installed
+            raise
+        return {"ok": True, "agent": read, "watchdog": guard, "label": job, "times": len(entries)}
+
+    def remove(self, student: str, data_dir: Path | None = None) -> dict[str, Any]:
+        """Unload and delete both plists, and the watchdog's expectation; with none there, nothing changes."""
+        if data_dir is not None:
+            watchdog.forget(data_dir)
+        job, removed = label(student), False
+        for path, name in ((self._plist(student), job), (self._watchdog_plist(student), watchdog.label(student))):
+            if path.is_file():
+                self.launchctl.bootout(name)
+                path.unlink()
+                removed = True
+        return {"ok": True, "agent": "removed" if removed else "unchanged", "label": job, "removed": removed}
 
 
 def system_agent() -> ClassroomAgent:

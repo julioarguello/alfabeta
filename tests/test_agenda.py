@@ -16,6 +16,7 @@ from alfabeta import __main__ as cli_main
 from alfabeta import decisions as decisions_module
 from alfabeta.agenda import AgendaBuilder
 from alfabeta.classification import Classifier, text_hash
+from alfabeta.classroom import watchdog
 from alfabeta.dates import MADRID
 from alfabeta.model import (
     AgendaCategory,
@@ -607,3 +608,18 @@ def test_the_macs_sync_shows_the_owners_session_line_while_it_is_signed_out(box:
     again = box("agenda", "build", "--student", "sample")
     assert json.loads(again.stdout) == {"written": ["2026-2027/agenda.md"]}
     assert AGENDA_LINE not in (box.base / "2026-2027" / "agenda.md").read_text()
+
+
+def test_the_agenda_shows_the_watchdogs_line_while_the_scheduled_read_has_not_started(box: Box):
+    """Spec 006 FR-015b (#307): the line comes from the watchdog's expectation, read at the build."""
+    first_run(box)
+    folder = box.data / watchdog.FOLDER
+    folder.mkdir(parents=True, exist_ok=True)
+    slot = dt.datetime.now() - dt.timedelta(days=1)
+    (folder / "due").write_text(f"{int(slot.timestamp()) + 4200} {int(slot.timestamp())}\n")
+    assert box("agenda", "build", "--student", "sample").returncode == 0
+    md = (box.base / "2026-2027" / "agenda.md").read_text()
+    assert md.splitlines()[2].startswith(f"⚠ La lectura programada de Classroom no arranca desde el {slot:%d/%m}")
+    watchdog.expect(box.data, "sample", {"monday": "16:15"}, 60, dt.datetime.now())  # a read started
+    assert box("agenda", "build", "--student", "sample").returncode == 0
+    assert "La lectura programada" not in (box.base / "2026-2027" / "agenda.md").read_text()

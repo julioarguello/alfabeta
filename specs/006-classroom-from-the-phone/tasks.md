@@ -130,6 +130,10 @@ Format: `[ID] [P?] [Slice] Description`. `[P]`: no dependency on another open ta
   configuration key switches it on. It is added with the runner's key, if it is ever built.)*
 - [x] T015 [E] Implement `src/alfabeta/classroom/agent.py` and the two commands; drop them from
   `PLANNED`.
+- [x] T019 [E] The watchdog of FR-015b (#307): `src/alfabeta/classroom/watchdog.py`, loaded and
+  removed with the agent; `classroom refresh` records the time it next expects; the agenda line.
+  `tests/test_classroom_watchdog.py` runs its script under `/bin/sh` with fake `launchctl` and
+  `osascript`.
 
 ## The family's steps (not Claude's)
 

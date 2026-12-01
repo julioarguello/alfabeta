@@ -175,7 +175,7 @@ def cmd_agent(action: str, spec: ClassroomAgentSpec, profile_read: bool, agent: 
                 raise AgentError("disabled")
             out = made.install(spec)
         else:
-            out = made.remove(spec.student)
+            out = made.remove(spec.student, spec.data_dir)
     except AgentError as err:
         return _fail(err.reason, _AGENT_REFUSALS[err.reason])
     _say(f"classroom agent {out['agent']}")

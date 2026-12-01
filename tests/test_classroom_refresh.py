@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from alfabeta import state
-from alfabeta.classroom import cli, refresh
+from alfabeta.classroom import cli, refresh, watchdog
 from alfabeta.classroom.container import ContainerError, Memory, memory_argv
 from alfabeta.classroom.password import MARK
 from alfabeta.google.keychain import KeychainError
@@ -1295,3 +1295,33 @@ def test_a_backup_step_that_answers_nothing_counts_as_not_made(tmp_path: Path) -
     result, _, _, data = _go(tmp_path, FakeContainer(OK), steps=Silent())
     assert result["outcome"] == "ok"
     assert _log(data)[-1]["backup"] == {"result": "failed", "reason": "unexpected_ui"}
+
+
+def test_a_scheduled_read_that_starts_moves_the_watchdog_to_the_next_time(tmp_path: Path) -> None:
+    """Spec 006 FR-015b (#307): the watchdog complains only about a time no read started at."""
+    container = FakeContainer({"event": "end", "outcome": "stopped", "reason": "unreachable"})
+    _, _, _, data = _go(tmp_path, container, started_by="schedule")  # it started, whatever it came to
+    folder = data / watchdog.FOLDER
+    due, slot = (int(part) for part in (folder / "due").read_text().split())
+    assert slot == int(dt.datetime(2026, 11, 19, 8, 0).timestamp())  # Thursday's, not today's
+    assert due == slot + 70 * 60
+    assert not (folder / "skipped").exists()
+
+
+def test_a_scheduled_read_after_its_window_tells_the_watchdog_the_mac_slept(tmp_path: Path) -> None:
+    late = dt.datetime(2026, 11, 18, 20, 0)
+    _, _, _, data = _go(tmp_path, FakeContainer(OK), started_by="schedule", now=late)
+    folder = data / watchdog.FOLDER
+    assert (folder / "skipped").read_text() == f"{int(late.timestamp())}\n"
+    assert not (folder / "due").exists()  # no read started: what the watchdog expects stays
+
+
+def test_a_scheduled_read_switched_off_still_started_for_the_watchdog(tmp_path: Path) -> None:
+    result, _, _, data = _go(tmp_path, FakeContainer(OK), started_by="schedule", profile_read=False)
+    assert result["reason"] == "disabled"
+    assert (data / watchdog.FOLDER / "due").is_file()  # no false `not_started` for an agent left installed
+
+
+def test_a_read_by_hand_leaves_the_watchdog_alone(tmp_path: Path) -> None:
+    _, _, _, data = _go(tmp_path, FakeContainer(OK))
+    assert not (data / watchdog.FOLDER).exists()

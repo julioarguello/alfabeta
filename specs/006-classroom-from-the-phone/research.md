@@ -363,6 +363,17 @@ measured on this account; they seed the spikes below and replace none of them (F
   log line and no notice. A job loaded by hand with `launchctl bootstrap` gets no such constraint, so
   swapping the binary under one does not reproduce it. `env` execs `uv`, which launchd does not
   constrain. Spec 005's `notebook agent` builds its job the same way.
+- **Watchdog** (2026-12-01, #307): a job that never starts writes nothing, so what notices it
+  cannot be the read. A second job per student runs `/bin/sh -c` with a short script: it compares
+  integers in `data/classroom-watchdog/` (`due`: when to complain and the time it is about;
+  `skipped`: the last read that ran after its window; `notified`), asks `launchctl print` about the
+  read's job, and calls `osascript` with the text as arguments. Measured on the Mac with a throwaway
+  label the same day: the `sh` job spawns and exits 0; `launchctl print` exits 0 for a loaded job and
+  113 for a missing one from inside launchd; `osascript` shows the notification from that context.
+  `sh` is an Apple binary, held to its signing identifier like `env`. When the Mac wakes after both
+  times, launchd runs both jobs at once; a check that runs more than 5 minutes late waits 2 minutes,
+  so the late read writes `skipped` first and the reason is `mac_asleep`. A `[schedule]` edited
+  without reinstalling leaves the jobs on the old times; the notice may then name the wrong reason.
 - **Asleep**: launchd runs a missed `StartCalendarInterval` at the next wake; `classroom refresh`
   started outside the configured hours (more than `wait_minutes` after its time, at least 10
   minutes since launchd starts a few seconds late; a window past midnight belongs to the day it
