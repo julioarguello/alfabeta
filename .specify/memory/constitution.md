@@ -57,8 +57,9 @@ minor's data.
 ### III. Minors' data (NON-NEGOTIABLE)
 
 - The student is a minor. alfabeta MUST keep only what its function needs: display name, school
-  year, subjects, the accounts it operates with, and the student's own study material (what they
-  handed in, and the grading and marks the school returns), which goes only to the family's folder.
+  year, subjects, the accounts it operates with, the student's own study material (what they
+  handed in, and the grading and marks the school returns), which goes only to the family's folder,
+  and the Classroom comments the student is shown, as the bullet on comments below allows.
 - Their name, email or any data that identifies them MUST NOT appear in a URL, a log, an error
   message, an issue, a pull request or a commit. Logs use opaque ids.
 - Data MUST go only to the services the family itself uses and configures (the student's or the
@@ -66,12 +67,14 @@ minor's data.
   through the app or the operator's API workspace). No other third party.
 - Comments on Classroom (spec 011, amended 2026-12-01): alfabeta MAY read every class and private
   comment the student is shown, classmates' included, with each author's name, because the operator
-  asked for all of them and for the real name («Todos, compañeros incluidos»; «Nombre real»). A
-  comment and its author's name MUST be kept only in the student's state on the Mac, its backup in
-  the student's Drive, and the comments file in the student's Drive folder; new comments MAY go, for
-  their interpretation, to the operator's API workspace. A notebook gets a classmate's or the
-  student's words as «un compañero» or «el alumno», never the name. No log line, printed line,
-  issue, pull request or commit carries a comment's text or an author's name.
+  asked for all of them and for the real name («Todos, compañeros incluidos», 2026-11-30; «Nombre
+  real», 2026-12-01). An author's name other than the teacher's MUST be kept only on the Mac (the
+  student's state and captures) and in the student's Drive (the backup of that state, and the
+  comments file beside the item, which is never a notebook source). A comment's text MAY also go,
+  for its interpretation, to the operator's API workspace, and, cited, to the agenda, the calendar,
+  the tasks and the topic's notebook material, where a classmate or the student is «un compañero»
+  or «el alumno», never a name. No URL, log line, printed line, error message, issue, pull request
+  or commit carries a comment's text or an author's name.
 - Test data MUST be invented. No fixture holds material or data of a real student.
 - The student or their family performs the first sign-in that authorises alfabeta for an account; no
   tool decides on its own to grant itself access. A tool MAY then sign in again on the student's
@@ -89,7 +92,8 @@ minor's data.
     script but MUST NOT itself type a credential or run the login by hand;
   - no evasion is used (IV): if a sign-in cannot succeed without defeating a bot or human check, it
     stops and the family is told, instead of trying to get past it;
-  - it reads only the student's own material, and the comments on it the student is shown (spec 011).
+  - it reads only the student's own material, and the comments the student is shown on the pages it
+    reads (spec 011).
   The family can revoke it at any time by changing the credential or signing the account out, and
   the run stops when the stored secret stops working.
 

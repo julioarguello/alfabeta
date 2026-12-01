@@ -30,14 +30,14 @@ keeps them where the family reads them, and turns the facts they carry into the 
 ### What a read already opens
 
 Every read, scheduled or by hand, opens «Trabajo de clase», then the detail page of every item listed there, then the
-class's stream (`scripts/extract.js`, `captureClass`). A comment added today to an item of September is on a page the
+class's stream (`skills/classroom-sync/scripts/extract.js`, `captureClass`). A comment added today to an item of September is on a page the
 read already opens: nothing extra has to be visited to see it. Private comments show only on the item's detail page;
 class comments on an item's detail page and on a stream post.
 
 ### What is not known yet
 
-The pages saved on 2026-10-26 (S3) held no comment at all («Ningún comentario de clase», «Ningún comentario privado»),
-so the shape of a page with comments is unmeasured:
+The real pages saved by S3 (2026-10-25 and 26), checked on 2026-12-01, show only the empty threads («Ningún
+comentario de clase», «Ningún comentario privado»), so the shape of a page with comments is unmeasured:
 
 - whether Classroom shows every comment or collapses older ones behind a button, on the detail page and on a stream post;
 - whether each comment carries a stable id in the page;
@@ -51,6 +51,7 @@ Out of this spec:
 - Writing anything in Classroom: a comment, a reply, a reaction (constitution IV; the operator's words above).
 - Comments on the digital textbook, on Drive files or in Gmail.
 - Attachments inside a comment: their links are kept as text in the comment; nothing is downloaded.
+- The cloud read (spec 001 US7, measured closed): this spec is for the Mac's read.
 
 ## Clarifications
 
@@ -88,14 +89,15 @@ A second apply with nothing new rewrites nothing.
    «Comentarios privados», each with author, role and date.
 2. **Given** a stream post with a classmate's comment, **When** it is synced, **Then** the comment is in the post's
    comments file with the classmate's name and the role «compañero».
-3. **Given** a comment deleted in Classroom, **When** the next read no longer sees it, **Then** it stays in the file,
-   marked «retirado de Classroom», as a withdrawn item does (spec 001 FR-027).
+3. **Given** a comment deleted in Classroom, **When** the next complete read of its class shows the whole thread and
+   no longer that comment, **Then** it stays in the file, marked «retirado de Classroom», as a withdrawn item does
+   (spec 001 FR-027).
 
 ### User Story 2 - A teacher's comment that moves an exam moves it (Priority: P1)
 
 **Given** a teacher's comment «el examen será el jueves 10» under an assignment, **When** the read ends, **Then** the
-interpretation proposes the exam's date, as a post would (spec 001 detected exams), citing the comment; the agenda and
-the calendar show it with its source.
+interpretation proposes the exam and its date as a detected exam, the path a post takes (spec 001 FR-020b), citing the
+comment; the agenda and the calendar show it with its source.
 
 **Independent Test**: with the model replaced by a fake that returns a fixed answer, one teacher comment yields one
 proposal that cites it, and the agenda line names the comment's date and author role.
@@ -118,11 +120,14 @@ topic's notebook material carries it with its date; a classmate's comment reache
 
 - A comment whose author's role the page does not show is a classmate's (FR-004).
 - The student's own comments are kept, and are notices like a classmate's: they are not the school's word.
-- A comment edited in Classroom is a new version of the same comment: the file shows the latest, the state keeps both,
-  and only the new text is interpreted.
+- A comment edited in Classroom: with Classroom's own id it is a new version of the same comment (the file shows the
+  latest, the state keeps both); with the fallback key (FR-003) it is a new comment and the old one is withdrawn. Either
+  way only the new text is interpreted.
 - The interpretation does not answer (no key, a refused call, no network): the comments are kept and the next read tries
   them again; nothing is lost and nothing else stops (constitution VII).
-- A read that stops partway keeps the comments of the classes it read and withdraws none (spec 001 FR-027).
+- A read that stops partway keeps the comments of the classes it read; a comment is withdrawn only by a complete capture
+  of its class, as an item is (spec 001 FR-027).
+- A thread Classroom shows only in part (some comments behind a button, FR-002) withdraws nothing.
 
 ## Requirements *(mandatory)*
 
@@ -137,29 +142,33 @@ topic's notebook material carries it with its date; a classmate's comment reache
   a button, pressing it is the operator's decision, recorded here before it is built; until then the read takes what is
   shown and records how many it could not see.
 - **FR-003**: Each comment MUST have a stable key: Classroom's own id when the page carries one, else a hash of the item,
-  the author, the date as shown and the text (research R1 decides).
+  the kind, the author and the text (research R1 decides). A date the page shows relative («Ayer») never enters a key.
 - **FR-004**: The role MUST come from the page's structure (the item's author, the student's own account, anyone else),
   never from the text or from a model. A role the page does not show is `classmate`.
 
 **Keeping**
 
 - **FR-005**: The student's state on the Mac MUST keep each item's comments by key, with every version of an edited one
-  and a mark on one Classroom no longer shows. It is backed up to Drive with the rest of the state (spec 001 FR-035a).
-- **FR-006**: Each item and stream post with comments MUST have a comments file in its folder of the student's Drive,
-  in Spanish, class and private comments apart, in date order, each with name, role and date; rewritten only when its
-  bytes change. It is never a notebook source.
-- **FR-007**: No log line, printed line, JSON result, issue, pull request or commit MUST carry a comment's text or an
-  author's name: counts only (constitution III).
+  and a mark on one a complete capture of a whole thread no longer shows. It is backed up to Drive with the rest of the
+  state (spec 001 FR-035a).
+- **FR-006**: Each item and stream post with comments MUST have a comments file beside its material in the student's
+  Drive: inside the item's folder when it has one, else next to its single file or note, named so that it is told apart
+  from the item's material. In Spanish, class and private comments apart, in date order, each with name, role and date;
+  rewritten only when its bytes change. It is never a notebook source: spec 005's living file skips it (spec 005 is
+  amended). The teacher's grading comment stays in `correccion.md` as spec 001 reads it; the private thread may repeat it.
+- **FR-007**: No URL, log line, printed line, error message, JSON result, issue, pull request or commit MUST carry a
+  comment's text or an author's name: counts only (constitution III).
 
 **Interpreting**
 
 - **FR-008**: After a read with new or changed comments, alfabeta MUST send only those, each with its context (subject,
   item title, its dates, its topic), to the model through the operator's API workspace (constitution III), and turn the
-  answer into proposals of the kinds that already exist: an exam and its date, a due date moved, a topic in or out of an
-  exam's scope. Each proposal MUST cite the comment's key.
-- **FR-009**: A proposal from a teacher's comment MUST take the path of a fact read from a Classroom post (spec 001's
-  detected exams and spec 007's scope). A proposal from any other role MUST become only a notice in the agenda, naming
-  the role and «Classroom no lo confirma»; it MUST NOT change a date or a scope, whatever the model answers.
+  answer into one of two things, each citing the comment's key: an exam and its date, which is a detected exam (spec 001
+  FR-020b); or a notice in the agenda for any other fact (a due date said to move, a page or topic said to enter an
+  exam, a clarification). A due date Classroom itself shows always wins over a comment: the notice says they differ.
+- **FR-009**: Only a teacher's comment MAY become a detected exam, by the same path and with the same confirmation as
+  one read from a Classroom post. A comment of any other role MUST become only a notice in the agenda, naming the role
+  and «Classroom no lo confirma»; it MUST NOT create an exam or change a date, whatever the model answers.
 - **FR-010**: A comment that has been interpreted MUST NOT be sent again unless its text changes. A failed interpretation
   MUST leave the comment pending for the next read and stop nothing else.
 
@@ -191,10 +200,12 @@ topic's notebook material carries it with its date; a classmate's comment reache
 - The model is called through the operator's API workspace with the key `claude set-key` stores (spec 005), within its
   monthly cap; a few comments a day cost little.
 - Comments are few next to the material: interpreting only the new ones keeps each read's cost and time small.
+- The comments file sits in the school-year folder, which spec 001 shares with the student's own accounts (constitution
+  VII); a classmate's name there is what the student already sees in Classroom.
 
 ## Dependencies
 
 - Constitution 2.14.0 (III amended for comments).
-- Spec 001 FR-009 amended by this spec; spec 001 detected exams, agenda and calendar; spec 007 scope; spec 005 notebook
-  material; spec 006 container read.
+- Spec 001 FR-009 and US6 amended by this spec; spec 001 detected exams (FR-020b), agenda and calendar; spec 005's
+  living file (amended: it skips the comments file) and topic material; spec 006 container read.
 - Research R1 (the live probe) before the extractor changes.

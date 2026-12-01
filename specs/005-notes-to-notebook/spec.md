@@ -326,6 +326,9 @@ to that topic's living Classroom file, `Classroom · <topic>.pdf`: a cover page 
 title and posting date, then the item's own pages and images. An item is what spec 001 places: a
 single file `YYYYMMDD - <title>.<ext>`, a text note `.md`, or a folder `YYYYMMDD - <title>/` with
 its files, `descripcion.md` and `enlaces.md`.
+*(Amendment 2026-12-01, spec 011 FR-006: an item's comments file, which carries classmates' names,
+is never part of the living file; the topic's material gets comments only as spec 011 FR-012 writes
+them, without names.)*
 
 **Why this priority**: the teacher's material ranks second (spec 002), and without this the
 notebook only learns of it when someone runs the study pack.

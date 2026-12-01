@@ -501,7 +501,8 @@ dates live in «Trabajo de clase». It can wait until the rest works.
 **Independent Test**: with two test announcements, one with an attachment, an assignment turned in
 and not graded and another returned with a grade and a comment, sync and check that each thing is in
 its place with its role recognisable by its name, and that no classmates' comment or name has been
-saved.
+saved. *(Amendment 2026-12-01: comments and their authors are kept as spec 011 says, in its own
+comments file; the announcement's and the assignment's own files still carry none.)*
 
 **Acceptance Scenarios**:
 
@@ -707,7 +708,8 @@ test.
   teacher writes (instructions, announcements, grading comment) is saved as is; if it names someone,
   alfabeta does not detect it (known limitation). *(Amendment 2026-12-01, julioarguello/alfabeta#312:
   class and private comments, with their authors' names, are read and kept as spec 011 says,
-  constitution 2.14.0; this holds until spec 011's extractor change is built. The rest stands.)*
+  constitution 2.14.0; until spec 011's extractor change is built, the extractor still drops them.
+  The rest stands.)*
 - **FR-010**: Access MUST be that of a student browsing: one class at a time, at least 2 seconds
   (with random variation) between two pages or downloads, and no evasion. On an anti-bot challenge
   (CAPTCHA, intermediate verification page, too-many-requests error), the sync of
