@@ -17,7 +17,10 @@
   think they should be saved in Drive."
 - 2026-11-30: "The program never writes a comment. In fact, the program does not write in Classroom … it only reads."
 - 2026-12-01: asked whether a classmate's name is kept or replaced by a fixed alias («Compañero A»), with the alias
-  recommended as the least data: «Nombre real» ("Real name").
+  recommended as the least data: «Nombre real» ("Real name"). Then, asked to approve the constitution's amendment for
+  the real name: «No me importa el nombre de los menores, pero sí me importa que sea una relación unívoca. Podríamos
+  quedarnos con las iniciales. Ejemplo: <first name> <surname> <surname> es <three initials>» ("I don't care about the
+  minors' names, but I do care that it is a one-to-one relation. We could keep the initials.").
 
 ## Context and scope
 
@@ -65,9 +68,11 @@ Out of this spec:
 
 ### Session 2026-12-01
 
-- Q: A classmate's name: kept, or replaced by a fixed alias per class? → A: «Nombre real». The name is kept where the
-  family reads comments (the state on the Mac, its Drive backup, the comments file in the student's Drive folder). A
-  notebook gets a classmate's words as «un compañero», without the name (FR-012). Constitution 2.14.0 amends III.
+- Q: A classmate's name: kept, or replaced by a fixed alias per class? → A: first «Nombre real», then, asked to approve
+  the amendment that the real name needs: the initials, as long as each stands for one person («relación unívoca»).
+  Every author but the student is kept as their initials (FR-001a); the name is read only in memory and never stored.
+  A notebook, the agenda and the calendar get a comment's words as «el profesor», «un compañero» or «el alumno»,
+  without initials (FR-011, FR-012). Constitution 2.14.0 amends III.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -88,7 +93,7 @@ A second apply with nothing new rewrites nothing.
    **Then** its folder holds a comments file with the two under «Comentarios de la clase» and the private one under
    «Comentarios privados», each with author, role and date.
 2. **Given** a stream post with a classmate's comment, **When** it is synced, **Then** the comment is in the post's
-   comments file with the classmate's name and the role «compañero».
+   comments file with the classmate's initials and the role «compañero».
 3. **Given** a comment deleted in Classroom, **When** the next complete read of its class shows the whole thread and
    no longer that comment, **Then** it stays in the file, marked «retirado de Classroom», as a withdrawn item does
    (spec 001 FR-027).
@@ -114,7 +119,8 @@ notice in code, from the role read on the page.
 ### User Story 4 - A comment about a topic reaches its notebook (Priority: P2)
 
 **Given** a teacher's comment «entra también la página 40» on an item of a topic, **When** it is linked, **Then** the
-topic's notebook material carries it with its date; a classmate's comment reaches it as «un compañero», without the name.
+topic's notebook material carries it with its date; a classmate's comment reaches it as «un compañero», without
+initials.
 
 ### Edge Cases
 
@@ -136,28 +142,37 @@ topic's notebook material carries it with its date; a classmate's comment reache
 **Reading**
 
 - **FR-001**: The read MUST capture every class comment on every item's detail page and every stream post, and every
-  private comment on the student's items, that the page shows the student: author name, author role, date as shown and
-  as an instant when it is absolute, and text as is (links included, as text).
+  private comment on the student's items, that the page shows the student: the author's label (FR-001a), author role,
+  date as shown and as an instant when it is absolute, and text as is (links included, as text).
+- **FR-001a**: An author MUST be kept by their initials, never by name: the first letter of each word of the name the
+  page shows, upper case, accents dropped («<first name> <surname> <surname>» → three letters). The relation MUST be
+  one-to-one within the student's subjects: the same person always gets the same label, and two people whose initials
+  match get a number after the second's (`ABC`, `ABC2`, invented), kept in the student's state. A person is told apart by
+  Classroom's own id for them when the page carries one, else by a keyed hash of the shown name whose key lives only in
+  the student's data folder (research R1 decides). The name is read in memory, in the read, and never written: not to
+  the capture, the state, the log or Drive. The student is «el alumno», with no initials.
 - **FR-002**: Nothing MUST be written or pressed in Classroom to read them. If the probe finds comments collapsed behind
   a button, pressing it is the operator's decision, recorded here before it is built; until then the read takes what is
   shown and records how many it could not see.
 - **FR-003**: Each comment MUST have a stable key: Classroom's own id when the page carries one, else a hash of the item,
-  the kind, the author and the text (research R1 decides). A date the page shows relative («Ayer») never enters a key.
+  the kind, the author, the text and its place among identical ones (research R1 decides). A date the page shows relative («Ayer») never enters a key.
 - **FR-004**: The role MUST come from the page's structure (the item's author, the student's own account, anyone else),
   never from the text or from a model. A role the page does not show is `classmate`.
 
 **Keeping**
 
 - **FR-005**: The student's state on the Mac MUST keep each item's comments by key, with every version of an edited one
-  and a mark on one a complete capture of a whole thread no longer shows. It is backed up to Drive with the rest of the
+  and a mark on one that a complete capture of its whole thread no longer shows. It is backed up to Drive with the rest of the
   state (spec 001 FR-035a).
 - **FR-006**: Each item and stream post with comments MUST have a comments file beside its material in the student's
   Drive: inside the item's folder when it has one, else next to its single file or note, named so that it is told apart
-  from the item's material. In Spanish, class and private comments apart, in date order, each with name, role and date;
+  from the item's material. In Spanish, class and private comments apart, in date order, each with role, initials and date;
   rewritten only when its bytes change. It is never a notebook source: spec 005's living file skips it (spec 005 is
   amended). The teacher's grading comment stays in `correccion.md` as spec 001 reads it; the private thread may repeat it.
 - **FR-007**: No URL, log line, printed line, error message, JSON result, issue, pull request or commit MUST carry a
-  comment's text or an author's name: counts only (constitution III).
+  comment's text, an author's name or their initials: counts only (constitution III). A name written inside a comment's text is not
+  detected, as with the teacher's own text (spec 001 FR-009): a known limitation where the text is cited without names
+  (FR-011, FR-012).
 
 **Interpreting**
 
@@ -177,21 +192,24 @@ topic's notebook material carries it with its date; a classmate's comment reache
 - **FR-011**: A comment linked to an event (an exam, a due date) MUST be cited by that event wherever it shows: the agenda
   line, the calendar event's description, the task.
 - **FR-012**: A comment linked to a topic MUST reach that topic's notebook material with its date and role; a classmate
-  or the student appears there as «un compañero» or «el alumno», never by name.
+  or the student appears there as «un compañero» or «el alumno», never by name or initials.
 - **FR-013**: Everything is per student: one student's comments never reach another's state, folder or notebook.
 
 ### Key Entities
 
-- **Comment**: item or post it belongs to, kind (class, private), key, author name, role (teacher, student, classmate),
+- **Comment**: item or post it belongs to, kind (class, private), key, author label (initials), role (teacher, student, classmate),
   date shown and instant, text, versions, withdrawn mark, interpretation status.
-- **Comment proposal**: the comment's key, the kind of fact, the fact (a date, a scope), and what it became (applied,
-  notice, rejected).
+- **Author**: Classroom's id for the person or the keyed hash of the shown name, and the label (initials, with a number
+  when shared). Never the name.
+- **Comment proposal**: the comment's key, the kind of fact, the fact (an exam's date, or the notice's text), and what
+  it became (applied, notice, rejected).
 
 ## Success Criteria *(mandatory)*
 
 - **SC-001**: On the invented pages, 100 % of the planted comments are in their comments files, with the right role.
-- **SC-002**: No classmate's comment changes a date or a scope in any test, whatever the fake model answers.
-- **SC-003**: No log, output or repository file of a test run holds a planted comment's text or author name.
+- **SC-002**: No classmate's comment creates an exam or changes a date in any test, whatever the fake model answers.
+- **SC-003**: No log, output or repository file of a test run holds a planted comment's text, author name or initials;
+  no file at all holds a planted author's name.
 - **SC-004**: Over ten school days of real reads, every comment the family finds in Classroom is in Drive (recorded in
   #312, counts only).
 
@@ -201,7 +219,7 @@ topic's notebook material carries it with its date; a classmate's comment reache
   monthly cap; a few comments a day cost little.
 - Comments are few next to the material: interpreting only the new ones keeps each read's cost and time small.
 - The comments file sits in the school-year folder, which spec 001 shares with the student's own accounts (constitution
-  VII); a classmate's name there is what the student already sees in Classroom.
+  VII); a classmate appears there by initials only.
 
 ## Dependencies
 

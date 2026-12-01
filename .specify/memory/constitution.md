@@ -66,15 +66,16 @@ minor's data.
   family's Google account, their cloud, the operator's Google Cloud project for alfabeta, Claude
   through the app or the operator's API workspace). No other third party.
 - Comments on Classroom (spec 011, amended 2026-12-01): alfabeta MAY read every class and private
-  comment the student is shown, classmates' included, with each author's name, because the operator
-  asked for all of them and for the real name («Todos, compañeros incluidos», 2026-11-30; «Nombre
-  real», 2026-12-01). An author's name other than the teacher's MUST be kept only on the Mac (the
-  student's state and captures) and in the student's Drive (the backup of that state, and the
+  comment the student is shown, classmates' included, because the operator asked for all of them
+  («Todos, compañeros incluidos», 2026-11-30). Their authors are kept by initials, one-to-one, never
+  by name («Podríamos quedarnos con las iniciales… que sea una relación unívoca», 2026-12-01): the
+  name is read in memory only. A comment and its author's initials MUST be kept only on the Mac
+  (the student's state and captures) and in the student's Drive (the backup of that state, and the
   comments file beside the item, which is never a notebook source). A comment's text MAY also go,
   for its interpretation, to the operator's API workspace, and, cited, to the agenda, the calendar,
-  the tasks and the topic's notebook material, where a classmate or the student is «un compañero»
-  or «el alumno», never a name. No URL, log line, printed line, error message, issue, pull request
-  or commit carries a comment's text or an author's name.
+  the tasks and the topic's notebook material, as «el profesor», «un compañero» or «el alumno»,
+  without initials. No URL, log line, printed line, error message, issue, pull request or commit
+  carries a comment's text, an author's name or their initials.
 - Test data MUST be invented. No fixture holds material or data of a real student.
 - The student or their family performs the first sign-in that authorises alfabeta for an account; no
   tool decides on its own to grant itself access. A tool MAY then sign in again on the student's
