@@ -705,7 +705,9 @@ test.
 - **FR-009**: alfabeta MUST NOT save student comments or names of other people: the extractor
   drops class and private comments and author fields. The free text the
   teacher writes (instructions, announcements, grading comment) is saved as is; if it names someone,
-  alfabeta does not detect it (known limitation).
+  alfabeta does not detect it (known limitation). *(Amendment 2026-12-01, julioarguello/alfabeta#312:
+  class and private comments, with their authors' names, are read and kept as spec 011 says,
+  constitution 2.14.0; this holds until spec 011's extractor change is built. The rest stands.)*
 - **FR-010**: Access MUST be that of a student browsing: one class at a time, at least 2 seconds
   (with random variation) between two pages or downloads, and no evasion. On an anti-bot challenge
   (CAPTCHA, intermediate verification page, too-many-requests error), the sync of

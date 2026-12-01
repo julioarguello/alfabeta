@@ -64,6 +64,14 @@ minor's data.
 - Data MUST go only to the services the family itself uses and configures (the student's or the
   family's Google account, their cloud, the operator's Google Cloud project for alfabeta, Claude
   through the app or the operator's API workspace). No other third party.
+- Comments on Classroom (spec 011, amended 2026-12-01): alfabeta MAY read every class and private
+  comment the student is shown, classmates' included, with each author's name, because the operator
+  asked for all of them and for the real name («Todos, compañeros incluidos»; «Nombre real»). A
+  comment and its author's name MUST be kept only in the student's state on the Mac, its backup in
+  the student's Drive, and the comments file in the student's Drive folder; new comments MAY go, for
+  their interpretation, to the operator's API workspace. A notebook gets a classmate's or the
+  student's words as «un compañero» or «el alumno», never the name. No log line, printed line,
+  issue, pull request or commit carries a comment's text or an author's name.
 - Test data MUST be invented. No fixture holds material or data of a real student.
 - The student or their family performs the first sign-in that authorises alfabeta for an account; no
   tool decides on its own to grant itself access. A tool MAY then sign in again on the student's
@@ -81,7 +89,7 @@ minor's data.
     script but MUST NOT itself type a credential or run the login by hand;
   - no evasion is used (IV): if a sign-in cannot succeed without defeating a bot or human check, it
     stops and the family is told, instead of trying to get past it;
-  - it reads only the student's own material.
+  - it reads only the student's own material, and the comments on it the student is shown (spec 011).
   The family can revoke it at any time by changing the credential or signing the account out, and
   the run stops when the stored secret stops working.
 
@@ -361,4 +369,4 @@ en euskera y el castellano es una utility»), and noted that he prints in greysc
   MUST verify compliance with this constitution. Complexity that departs from IX MUST be justified
   in writing. The operator may stop, revert or take back any approval at any time.
 
-**Version**: 2.13.0 | **Ratified**: 2026-10-25 | **Last Amended**: 2026-11-30
+**Version**: 2.14.0 | **Ratified**: 2026-10-25 | **Last Amended**: 2026-12-01
