@@ -6,6 +6,11 @@
 
 **Status**: Draft
 
+**Amended**: 2026-12-03 — the calendar gains a second kind of event, apart from Classroom's facts:
+the stop notice of a scheduled read, written by the read's container (spec 006 FR-036, #316). The
+operator chose this calendar for it knowing that it rings for the student (FR-002). Every other
+rule here applies to it: timed, never all-day, a title that states a fact.
+
 **Input**: Operator's description (translated from Spanish and condensed): "Improve the calendar.
 The student's timetable is an input to put things in their slot instead of all day. Detect each
 assignment's due date and create warnings ahead of it. Rule: the longer the gap between the day the
@@ -339,7 +344,8 @@ tick the teacher also sees.
 
 - **FR-001**: A warning MUST be a reminder on the item's own event (its due-date event, or its
   exam), set by alfabeta writing as the student's personal Gmail through its own Google connection
-  (spec 004). There are no separate warning events and no second calendar. A reminder belongs to the
+  (spec 004). There are no separate warning events and no second calendar. *(Since 2026-12-03 one
+  other event is written here, a scheduled read's stop notice, spec 006 FR-036.)* A reminder belongs to the
   account that sets it. Measured 2026-10-27: a test event that alfabeta's present writer account
   created with its own 37-minute reminder showed no notification to the student's school account
   or to the owner's account; both event pages read «Las notificaciones solo se aplican a ti», and

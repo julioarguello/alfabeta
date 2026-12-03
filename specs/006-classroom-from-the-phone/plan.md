@@ -7,6 +7,11 @@
 > Google Chrome in the image) and its slices are redone before that build; until then they describe
 > the read on the Mac's own Chrome.
 
+> **Amendment of 2026-12-03 (#316).** Spec FR-034 to FR-037 move every phase of the scheduled read
+> into the container and turn the host into a launcher. The run flow below, whose step 6 runs
+> `download collect`, `classroom plan` and `classroom apply` on the host, still describes the build
+> of today; #316's plan redoes it after FR-037's measurements.
+
 **Branch**: `docs/166-spec-006-plan` | **Date**: 2026-11-02 | **Spec**: [spec.md](spec.md)
 
 **Input**: Feature specification from `specs/006-classroom-from-the-phone/spec.md`

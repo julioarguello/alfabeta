@@ -769,7 +769,8 @@ and cannot judge what the notebook writes.
 - **FR-025**: alfabeta MUST NOT write study blocks or reminders of the study pack into the calendar,
   and MUST NOT create events for the study pack's material. The calendar holds only objective facts from
   Classroom and exams the family declares, labelled as such (spec 007), plus the warnings that restate
-  those facts (spec 003, julioarguello/alfabeta#28).
+  those facts (spec 003, julioarguello/alfabeta#28), and the notice of a scheduled read that stopped
+  (spec 006 FR-036, julioarguello/alfabeta#316).
 - **FR-026**: When a topic has an exam event, its description MUST carry a link
   to the topic's Drive folder and one to its notebook, written once and not duplicated by later
   runs.

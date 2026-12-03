@@ -403,7 +403,8 @@ Whether the chat reads notes, and what the student sees as a viewer, were not se
 ## Never
 
 - Put study blocks or reminders in the calendar: it holds only facts from Classroom, exams the family
-  declares (spec 007) and the warnings that restate them, which `calendar sync` writes (spec 003).
+  declares (spec 007) and the warnings that restate them, which `calendar sync` writes (spec 003), and a
+  stopped scheduled read's notice (spec 006 FR-036).
 - Show the student a wrong value from a teacher's key anywhere but the exam's problems sheet, and
   there only when a standing rule of the family gives it (spec 002 FR-036), or name the teacher as
   wrong.

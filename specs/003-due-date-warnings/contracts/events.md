@@ -14,6 +14,7 @@ whitespace collapsed.
 | Due date, handed in («Entregado», «Calificado», «Entregado con retraso») | `Entregado · <Asignatura> · <título>` |
 | Exam | `Examen · <Asignatura> · <título>`; a declared exam with no title, `Examen · <Asignatura>` |
 | Any of the above whose fact left Classroom or the family cancelled | `Retirado · ` + the title it had |
+| A scheduled read that stopped (spec 006 FR-036, written by the read's container, not by `calendar sync`) | `Aviso · alfabeta · Lectura de Classroom parada: <motivo>` |
 
 A reminder shows only the title and the time (FR-003), so the title alone says what and for which
 subject; the reminder's time says when.

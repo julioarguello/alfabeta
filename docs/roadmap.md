@@ -24,7 +24,8 @@ Result of the test: the API is blocked for under-age students (see [classroom-in
   `calendar.shared_with` (the student's personal and school accounts), each able to see event details. Only
   objective facts from Classroom and exams the family declares, labelled as such
   ([spec 007](../specs/007-family-declared-exams/spec.md)), plus warnings that restate those facts at the
-  home slot ([spec 003](../specs/003-due-date-warnings/spec.md)); study time is planned by hand.
+  home slot ([spec 003](../specs/003-due-date-warnings/spec.md)), and the notice of a scheduled read that stopped
+  ([spec 006 FR-036](../specs/006-classroom-from-the-phone/spec.md)); study time is planned by hand.
 
 ## Study pack
 
