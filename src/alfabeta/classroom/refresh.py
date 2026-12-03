@@ -65,6 +65,9 @@ if TYPE_CHECKING:
     from alfabeta.google.notify import Notifier
 
 RENEW_SECONDS = 60
+# Where the container read leaves its captures for `download collect`: inside the data home, never the
+# browser's downloads folder, which macOS guards and can hold an unattended run on a consent prompt (#314).
+HANDOVER = "classroom-handover"
 SAFE_ID = re.compile(r"^[A-Za-z0-9_-]{1,200}$")
 # A first pass that ended so says the session is gone or the read was breached: no second pass.
 NO_SESSION = ("session_expired", "challenge")
@@ -108,7 +111,6 @@ class RefreshConfig:
     account: str
     profile_read: bool
     data_dir: Path
-    downloads: Path
     idle_minutes: int
     times: Mapping[str, str] = field(default_factory=lambda: {})  # `[schedule]`: day → "HH:MM" or ""
     wait_minutes: int = 0
@@ -502,9 +504,10 @@ def _read(
             passwords.mark(deps.today)
         shutil.rmtree(out, ignore_errors=True)
         return _stop(cfg, deps, str(reason or StopReason.UNEXPECTED_UI)) | {"capture": capture, "blocked": blocked}
-    _hand_over(out, cfg.downloads, run)
+    handover = cfg.data_dir / HANDOVER
+    _hand_over(out, handover, run)
     _say(deps, "collecting the captures and planning …")
-    collected = deps.steps(["download", "collect", "--wait", "10"], run)
+    collected = deps.steps(["download", "collect", "--wait", "10", "--folder", str(handover)], run)
     planned = {} if _failed(collected) else deps.steps(["classroom", "plan"], run)
     attachments: dict[str, int] = {"brought": 0, "not_brought": 0, "refused": 0}
     if not _failed(collected) and not _failed(planned):
@@ -670,9 +673,9 @@ def _attachments(
     return counts
 
 
-def _hand_over(out: Path, downloads: Path, run: str) -> None:
-    """Move this run's captures where `download collect` looks for them; drop the out folder."""
-    downloads.mkdir(parents=True, exist_ok=True)
+def _hand_over(out: Path, handover: Path, run: str) -> None:
+    """Move this run's captures where `download collect --folder` takes them; drop the out folder."""
+    handover.mkdir(parents=True, exist_ok=True)
     for path in sorted(out.glob(f"alfabeta-capture-{run}-*.json")):
-        shutil.move(str(path), downloads / path.name)
+        shutil.move(str(path), handover / path.name)
     shutil.rmtree(out, ignore_errors=True)

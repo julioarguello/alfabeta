@@ -246,7 +246,6 @@ def _cfg(tmp_path: Path, profile_read: bool = True) -> refresh.RefreshConfig:
         account=ACCOUNT,
         profile_read=profile_read,
         data_dir=tmp_path / "home" / STUDENT / "data",
-        downloads=tmp_path / "downloads",
         idle_minutes=5,
         times=TIMES,
         wait_minutes=60,
@@ -322,9 +321,12 @@ def test_a_full_read_collects_plans_and_applies_once(tmp_path: Path) -> None:
     ]
     run = container.requests[0]["run"]
     assert {c[1] for c in steps.calls} == {run}
-    assert sorted(p.name for p in (tmp_path / "downloads").iterdir()) == [
-        f"alfabeta-capture-{run}-c0-20261118-080000.json"
-    ]
+    # The captures wait inside the data home, and the collect step is told so: an unattended read never
+    # touches the browser's downloads folder, which macOS guards with a consent prompt (#314).
+    handover = data / refresh.HANDOVER
+    assert steps.calls[0][0] == ["download", "collect", "--wait", "10", "--folder", str(handover)]
+    assert sorted(p.name for p in handover.iterdir()) == [f"alfabeta-capture-{run}-c0-20261118-080000.json"]
+    assert not (tmp_path / "downloads").exists()
     assert not (data / f"classroom-out-{run}").exists()
     assert notifier.texts == []
     line = _log(data)[-1]

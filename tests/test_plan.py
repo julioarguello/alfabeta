@@ -49,6 +49,20 @@ def collect_captures(home: Path, run: str) -> None:
     assert json.loads(done.stdout)["classes"] == ["synth-1", "synth-2"]
 
 
+def test_collect_takes_the_captures_from_the_folder_it_is_given(sandbox: tuple[Path, str], tmp_path: Path):
+    """The container read's hand-over (#314): `--folder` replaces the browser's downloads folder."""
+    home, run = sandbox
+    assert cli(home, "sandbox", "stage", "--student", "sample", "--captures", run=run).returncode == 0
+    staged = sorted(p for p in home.rglob(f"alfabeta-capture-{run}-*.json") if "captures" not in p.parent.name)
+    handover = tmp_path / "handover"
+    handover.mkdir()
+    for path in staged:
+        path.rename(handover / path.name)
+    done = cli(home, "download", "collect", "--student", "sample", "--folder", str(handover), run=run)
+    assert json.loads(done.stdout)["classes"] == ["synth-1", "synth-2"], done.stderr
+    assert staged and not list(handover.iterdir())
+
+
 def test_the_sandbox_run_plans_downloads_places_and_asks(sandbox: tuple[Path, str]):
     home, run = sandbox
     collect_captures(home, run)

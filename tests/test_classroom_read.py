@@ -539,14 +539,14 @@ def test_refresh_places_what_the_real_read_fetched(tmp_path: Path) -> None:
         wanted = {"item": "synth-71-i1", "attachment": "f-pdf", "url": url, "expected_name": "Tema 3.pdf"}
         steps = FakeSteps(downloads=[wanted | {"batch": 0, "why": "new"}])
         reader = ModuleContainer(module)
-        cfg = refresh.RefreshConfig("s9", ACCOUNT, True, data, tmp_path / "downloads", 5)
+        cfg = refresh.RefreshConfig("s9", ACCOUNT, True, data, 5)
         deps = refresh.Deps(reader, FakeStore(), FakeNotifier(), steps, dt.date(2026, 11, 18), False, "command")
         result = refresh.refresh(cfg, state.Lock(tmp_path / "home", data), deps, None)
     assert result["outcome"] == "ok", result
     assert result["capture"]["attachments"] == {"brought": 1, "not_brought": 0, "refused": 0}
     assert (data / "inbox" / "synth-71-i1__f-pdf" / "Tema 3.pdf").read_bytes() == PDF
     assert [r.get("fetch") is not None for r in reader.requests] == [False, True]
-    assert sorted(p.name for p in (tmp_path / "downloads").iterdir())[0].startswith("alfabeta-capture-")
+    assert sorted(p.name for p in (data / refresh.HANDOVER).iterdir())[0].startswith("alfabeta-capture-")
 
 
 def test_a_body_over_the_limit_is_not_brought(tmp_path: Path) -> None:
