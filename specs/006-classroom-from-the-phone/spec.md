@@ -944,7 +944,8 @@ arrives.
   - **Memory:** that the browser is closed while the Google phases run, so they add nothing to the
     peak that FR-028's memory floor guards.
 
-  A measurement that fails keeps today's split for what it touches, and the operator is asked.
+  A measurement that fails stops the build, the read keeps running as before, and the operator is
+  asked.
   Until these are measured, the read keeps running as FR-028 described it before this amendment.
 
 ### Key Entities
