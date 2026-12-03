@@ -288,7 +288,8 @@ image needs no copy of the package. The host never runs a browser.
    there with `browser_crashed`, whatever step it was in (FR-028); one JSON line per event and a
    final line with counts and stop code. No line carries the account or the password.
 6. Host: a sign-in stop → the `wrong_password` mark if that is the code; else move the captures to
-   the downloads folder, `download collect`, `classroom plan`. Then the attachments pass (amended
+   `data/classroom-handover/` (never the browser's downloads folder, which macOS guards, #314),
+   `download collect --folder` over it, `classroom plan`. Then the attachments pass (amended
    2026-11-18, slice D): which attachments to fetch is spec 001 research R4's rule (new, modified,
    renamed, or the periodic full review), and only `classroom plan` knows it, on the host, after the
    capture — fetching every attachment the captures list would download the whole course every day

@@ -92,14 +92,13 @@ SHARE_TABLES = ("student", "storage", "notebook")
 def _refresh_config(home: Path, student: str, started_by: str) -> classroom_refresh.RefreshConfig:
     """`classroom refresh`'s configuration; `[schedule]` is read only when the agent started it (FR-015)."""
     scheduled = started_by == "schedule"
-    tables = ("classroom", "downloads", "sync", *(("schedule",) if scheduled else ()))
+    tables = ("classroom", "sync", *(("schedule",) if scheduled else ()))
     cfg = config.load(home, student, tables)
     return classroom_refresh.RefreshConfig(
         student=student,
         account=cfg.school_account,
         profile_read=cfg.profile_read,
         data_dir=cfg.data_dir,
-        downloads=Path(cfg.downloads_folder).expanduser(),
         idle_minutes=cfg.lock_idle_minutes,
         times=cfg.schedule_times if scheduled else {},
         wait_minutes=cfg.schedule_wait_minutes if scheduled else 0,
@@ -625,8 +624,9 @@ def _cmd_collect(args: argparse.Namespace, home: Path) -> int:
     run = os.environ.get(state.RUN_ENV)
     try:
         lock.renew(run)
-        cfg = config.load(home, args.student, ("downloads",))
-        inbox = downloads.DownloadsInbox(Path(cfg.downloads_folder).expanduser(), lock.data_dir)
+        # The container read names its own hand-over folder; only the extension flow reads the browser's.
+        folder = args.folder or config.load(home, args.student, ("downloads",)).downloads_folder
+        inbox = downloads.DownloadsInbox(Path(folder).expanduser(), lock.data_dir)
         result = downloads.collect(inbox, str(run), args.wait)
         lock.record_classes(run, result["classes"])
     except state.LockError as err:
@@ -875,6 +875,9 @@ def build_parser() -> argparse.ArgumentParser:
     dl = groups.add_parser("download", help="the browser's downloads folder").add_subparsers(dest="verb", required=True)
     collect = dl.add_parser("collect", help="move this run's captures and the planned attachments to data/")
     collect.add_argument("--wait", type=int, default=0)
+    collect.add_argument(
+        "--folder", type=Path, help="take the captures and attachments from this folder instead of [downloads] folder"
+    )
 
     dec = groups.add_parser("decision", help="Claude's proposals and the family's decisions").add_subparsers(
         dest="verb", required=True
