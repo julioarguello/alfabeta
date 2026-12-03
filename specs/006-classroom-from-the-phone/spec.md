@@ -19,8 +19,9 @@ included, so it is built with the `family` account's link.)* Where an
 older sentence of this spec conflicts with FR-027 to FR-032, those win. Measured first: spike S14
 in research.md.
 
-**Amended**: 2026-12-03 — the whole scheduled read runs in the container: the sign-in, the
-capture and every phase after them, up to Drive, the calendar and the backup. The Mac's launchd
+**Amended**: 2026-12-03 — once FR-037's measurements pass, the whole scheduled read runs in the
+container: the sign-in, the capture and every phase after them, up to Drive, the calendar and the
+backup. The Mac's launchd
 agent only checks what the host alone can see, hands the container its secrets through an
 in-memory folder, starts it and waits (FR-034, FR-035). A stopped read is told on the student's
 calendar instead of a macOS notification, which stays only for what nothing inside the container
@@ -679,7 +680,10 @@ arrives.
   alfabeta stores the school account's password only in the keychain, from the family's prompt
   (FR-031), and never its second factor or the Mac's password. *(Until 2026-11-17 this sentence
   said the school account's password is never stored; the amendment of that date allows the
-  keychain, under constitution III.)*
+  keychain, under constitution III.)* *(Amended 2026-12-03: both rows stay in the keychain, and
+  once FR-034 is built they also reach the read's container for its life only, as FR-035 says.
+  Inside it, the seams of FR-025 change too: secrets come from that in-memory folder, and the stop
+  notice is FR-036's calendar event.)*
 
 **The scripted sign-in and the container (amendment 2026-11-17)**
 
@@ -735,7 +739,8 @@ arrives.
   the session lives between the capture and the attachments within its life. The account and the
   password MUST reach the container on its standard input, read once, never as an environment
   variable (Docker shows those in the container's configuration), on a command line, in the image
-  or in a file; the container MUST be removed when the read ends. Docker not running, or the image
+  or in a file *(since 2026-12-03: or in a file outside FR-035's in-memory secrets folder)*; the
+  container MUST be removed when the read ends. Docker not running, or the image
   failing to build, stops the read with `docker_unavailable`; no network from the container stops
   it with `unreachable`, after one more try 120 s later when Classroom's home did not load before
   any sign-in or class (the scheduled read of 2026-11-25 lost its day to a home that did not load
@@ -840,32 +845,42 @@ arrives.
 
 **The whole read in the container (amendment 2026-12-03, #316)**
 
-- **FR-034**: The scheduled read — every phase of `classroom refresh`, whether the launchd agent
-  (FR-015) or the family (FR-016) starts it — MUST run in one container of the read's image, which
-  the Mac starts for that read and removes when it ends; no container is left running between
-  reads. The phases run in order inside it, each with its own outcome on the run's log line as
-  today: the sign-in when needed (FR-027), the capture, the collection of the captures, `classroom
-  plan`, the attachments pass, `classroom apply` (Drive, the calendar, the agenda), and the backup
-  (spec 001 FR-035a). A phase that fails stops the phases that need it, as today. On the Mac, the
-  command is only a launcher, and it MUST NOT run a phase itself:
+- **FR-034**: Once FR-037's measurements pass, the scheduled read — every phase of `classroom
+  refresh`, whether the launchd agent (FR-015), the family (FR-016) or a Claude Code session
+  (FR-027) starts it — MUST run in one container of the read's image, which the Mac starts for that
+  read and removes when it ends; no container is left running between reads. The phases run in
+  order inside it, each with its own outcome as today: the sign-in when needed (FR-027), the
+  capture, the collection of the captures, `classroom plan`, the attachments pass, `classroom apply`
+  (Drive, the calendar, the agenda), and the backup (spec 001 FR-035a). A phase that fails stops the
+  phases that need it, as today. On the Mac, the command is only a launcher, and it MUST NOT run a
+  phase itself:
   - it makes the checks only the host can make: the Mac's sleep (FR-015, FR-028), Docker running,
     and Docker's memory floor (FR-028);
-  - it takes the data home's lock and holds it for the container's whole life; the phases inside
-    do not take it again, because a lock taken inside the container across Docker's shared folder
-    is not proven to be seen by the Mac;
+  - it takes the student's lock and the Mac's browser lock (FR-024a) and holds them, renewed, for
+    the container's whole life; the phases inside run as that same run (`ALFABETA_RUN`, as FR-024a
+    says) and do not take the locks again, because a lock taken inside the container across
+    Docker's shared folder is not proven to be seen by the Mac;
   - it reads the secrets from the keychain and hands them over as FR-035 says;
-  - it starts the container with the student's data folder mounted, keeps the Mac awake while the
-    container runs (FR-015), and waits for it under the read's time limits;
-  - after the container ends, it does nothing but FR-036's fallback notice and, when the container
-    never started, the run's log line.
+  - it starts the container with exactly two folders mounted, the student's data folder and the
+    student's master folder (`[storage] base`, where `classroom apply` and the attachments write),
+    keeps the Mac awake while the container runs (FR-015), and waits for it under the read's time
+    limits, which the plan sets again for the whole container;
+  - it writes the run's log line (FR-020): the container's own result, read from its last line on
+    standard output, with the launcher's measurements added (`mac`, `slept_s`, `waited_s`,
+    `memory`) and FR-015b's record of the next expected time. When the container gives no result —
+    it never started, it was killed at the time limit (`timeout`), or it crashed — the launcher
+    writes the line with the reason it saw, so every read still leaves one line;
+  - it shows FR-036's fallback notice.
 
   The image MUST carry alfabeta itself, its package and its locked dependencies, beside Google Chrome
-  and the pinned Playwright of FR-028. Its tag is a hash of all its inputs, so a change to the code
-  builds a new image before the next read; a build that fails stops the read with
-  `docker_unavailable` (FR-028). Only the scheduled read moves into the container. Every other
-  command stays on the Mac: notes, exams and printing, the family's sync with Claude, and
-  `classroom plan` or `classroom apply` run by hand. The student id is a parameter of the launcher,
-  the container and every phase; nothing is fixed to one student.
+  and the pinned Playwright of FR-028. Its build context is an allowlist of tracked files only, as
+  the read's image's is today (`Dockerfile.dockerignore`), so nothing untracked or ignored reaches
+  it. Its tag is a hash of those inputs, so a change to the code builds a new image; the image is
+  built when the code is updated, and a read that finds its image missing builds it as today. A
+  build that fails stops the read with `docker_unavailable` (FR-028). Only the scheduled read moves
+  into the container. Every other command stays on the Mac: notes, exams and printing, the family's
+  sync with Claude, and `classroom plan` or `classroom apply` run by hand. The student id is a
+  parameter of the launcher, the container and every phase; nothing is fixed to one student.
 - **FR-035**: The secrets the phases need MUST stay in the Mac's keychain and reach the container
   only on its standard input, read once, before any phase runs:
   - the school account and its password, only when the read may sign in (FR-027: never inside a
@@ -873,43 +888,63 @@ arrives.
   - the app's Google client and the Google links of the accounts the phases use: the student's,
     and the `family` account's only where a phase sends mail.
 
-  The container keeps them for its life in a folder held in its memory (a `tmpfs` mount, never a
-  folder of the Mac), one file per secret. Each file is readable only by the user the container
-  runs that phase as: the browser's phases cannot read a Google link, and the Google phases cannot
-  read the password. A secret MUST NOT appear in an environment variable, an argument, the image,
-  a file on the Mac's disk, a log line or a printed line. The folder is gone when the container is
-  removed. A phase never writes the keychain. A Google link that Google refuses stops its phase as
-  today, and is linked again on the Mac with `google account link` (spec 004).
-- **FR-036**: Every stop of FR-032 that the container reaches MUST become one event on the
-  student's alfabeta calendar (spec 003), written from inside the container with the student's
-  Google link:
-  - **When:** timed, never all-day (spec 003). It starts at the minute the read stopped, rounded up
-    to the next five, lasts 15 minutes, and has one reminder at its start, so it rings for the
-    student as spec 003's reminders do. The operator chose the student's calendar knowing that it
-    rings for the student and not for him (2026-12-03).
-  - **What it says:** its title states the fact in Spanish: «Aviso · alfabeta · Lectura de
-    Classroom parada: <motivo>». Its description says what to do (FR-032's text), the stop code and
-    the time. No name and no address.
-  - **How many:** one event per stopped read; a later read does not remove it.
+  The container's first process reads them, writes them into a folder held in the container's
+  memory, and runs no phase itself. That folder is a `tmpfs` mount, never a folder of the Mac. It
+  MUST be kept out of swap (`noswap`), because Docker's machine keeps its swap in a file on the
+  Mac's disk; if Docker's kernel cannot do that, FR-037 says so and the build waits for the
+  operator's choice. There is one file per secret, and each file is readable only by the user the
+  container runs that phase as. The read profile, which holds the school session, is readable only
+  by the browser's phases' user. So the browser's phases cannot read a Google link, and the Google
+  phases can read neither the password nor the profile.
+
+  A secret MUST NOT appear in an environment variable, an argument, the image, a file on the Mac's
+  disk, a log line or a printed line. The folder is gone when the container is removed. A phase
+  never writes the keychain. A Google link that Google refuses stops its phase as today, and is
+  linked again on the Mac with `google account link` (spec 004).
+- **FR-036**: Every stop of FR-032 that the container reaches MUST become an event on the student's
+  alfabeta calendar (spec 003), written from inside the container with the student's Google link.
+  This holds unless the read runs inside a Claude Code session, which writes no event and shows no
+  notification (FR-027).
+  - **When:** timed, never all-day (spec 003). It starts at the first five-minute mark at least two
+    minutes after it is written, so its reminder can still ring. It lasts 15 minutes and has one
+    reminder at its start, so it rings for the student as spec 003's reminders do. One that would
+    cross midnight is placed at 07:00 the next day (spec 003 SC-010). The operator chose the
+    student's calendar knowing that it rings for the student and not for him (2026-12-03).
+  - **What it says:**
+    - Title, in Spanish: «Aviso · alfabeta · Lectura de Classroom parada». The calendar is shared
+      with the school account, which sees event details (docs/roadmap.md), so the title names no
+      stop code and no reason.
+    - Description: what happened and what to do, in plain Spanish (FR-032's text), and the time,
+      with a fixed sentence per stop code that the plan lists.
+    - No stop code, no name and no address.
+  - **How many** (constitution V): its id is stable, made from the student, the day and the stop
+    code. Another read that stops with the same code on the same day writes nothing. A later read
+    does not remove it.
 
   It replaces FR-032's macOS notification for those stops. The launcher still shows the macOS
-  notification for what nothing inside the container can report:
+  notification in only two cases, for what nothing inside the container can report:
   - the container never started: `docker_unavailable`, `docker_low_memory`, `mac_asleep` before the
-    start, or the lock held;
-  - the container ended without its last line saying the event was written: the calendar write
-    failed, the student's link failed, or the container was killed.
+    start, or the locks held;
+  - the container's result is a stop, or it gave no result, and its last line does not say the event
+    was written: the calendar write failed, the student's link failed, or the container was killed
+    or crashed.
 
   FR-015b's watchdog is unchanged.
-- **FR-037**: Before the build, the plan MUST measure, in the read's image under the emulation of
-  FR-028:
-  - how a phase inside the container can tell that the Mac slept, which FR-028's `mac_asleep`
-    and its retry need;
-  - the image's size and build time with alfabeta inside;
-  - that the Google phases reach Drive and the calendar from the container in the `Europe/Madrid`
-    zone (FR-029), with the links handed over as FR-035 says;
-  - that the browser is closed while the Google phases run, so they add nothing to the peak that
-    FR-028's memory floor guards.
+- **FR-037**: Before the build, the plan MUST measure the following in the read's image under the
+  emulation of FR-028. It sets the pass mark of each one before measuring.
+  - **The Mac's sleep:** how a phase inside the container can tell that the Mac slept, which FR-028's
+    `mac_asleep` and its retry need. It passes if a sleep of 10 s or more is seen every time it is
+    tried.
+  - **The image:** its size and build time with alfabeta inside.
+  - **The Google phases:** that they reach Drive and the calendar from the container in the
+    `Europe/Madrid` zone (FR-029), with the links handed over as FR-035 says.
+  - **The master folder:** that writes to it through Docker's shared folder, by the phases' users,
+    keep its files' owner and permissions as the Mac's own writes do.
+  - **Swap:** that the secrets folder can be kept out of swap.
+  - **Memory:** that the browser is closed while the Google phases run, so they add nothing to the
+    peak that FR-028's memory floor guards.
 
+  A measurement that fails keeps today's split for what it touches, and the operator is asked.
   Until these are measured, the read keeps running as FR-028 described it before this amendment.
 
 ### Key Entities

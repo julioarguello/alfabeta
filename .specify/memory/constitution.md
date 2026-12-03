@@ -271,12 +271,13 @@ en euskera y el castellano es una utility»), and noted that he prints in greysc
   by script or by the family); such an agent uses the secrets already on the Mac and adds only those its spec
   names — for spec 006, the read profile's session, the school account's password and the link of
   the `family` account that sends its notices (spec 004). Spec 006's read
-  uses a browser profile alfabeta keeps for the student in the data folder (II), and runs inside a
-  container on the Mac (Docker) that mounts it. Since 2026-12-03 the scheduled read runs whole in
-  that container — the sign-in, the capture and every phase after them, up to Drive, the calendar
-  and the backup — and the launchd agent only starts it and hands it its secrets, never running a
-  phase itself (the operator: «la idea es que el contenedor haga todo», «no quiero dividir
-  responsabilidades entre diferentes runtimes»). The profile is signed in by alfabeta's deterministic
+  uses a browser profile alfabeta keeps for the student in the data folder (II), and may run inside a
+  container on the Mac (Docker) that mounts it. Once spec 006 FR-037's measurements pass, the
+  scheduled read runs whole in that container — the sign-in, the capture and every phase after
+  them, up to Drive, the calendar and the backup — and the command the launchd agent starts is only
+  its launcher, which never runs a phase itself (spec 006 FR-034; the operator, 2026-12-03: «la
+  idea es que el contenedor haga todo», «no quiero dividir responsabilidades entre diferentes
+  runtimes»); until then the read runs as before. The profile is signed in by alfabeta's deterministic
   script with the password the family stored in the keychain, under III's conditions; when the
   script stops (IV), the read stops and the family is told, and that day's read is the family's
   usual sync (spec 006 FR-032). A read on the Mac's own Chrome, which spec 006 also specifies, is
@@ -286,8 +287,8 @@ en euskera y el castellano es una utility»), and noted that he prints in greysc
   Google links the read's phases use, stay in the keychain and reach the container only on its
   standard input, never as an environment variable, an argument, in the image or in a file on the
   Mac's disk. Inside, they are kept for the container's life in a secrets folder held in its memory
-  (`tmpfs`), each readable only by the phase that uses it — the browser's phases never read a Google
-  link — and gone when the container is removed (the operator, 2026-12-03: «montar un directorio
+  (`tmpfs`, kept out of swap as spec 006 FR-035 says), each readable only by the phase that uses
+  it — the browser's phases never read a Google link — and gone when the container is removed (the operator, 2026-12-03: «montar un directorio
   efímero de secretos»). Python 3.12 for the
   scripts; JavaScript only inside the browser, to extract pages and to guard them.
 - **Configuration**: the `*-env` pattern with *template mirroring* (`template.*` → the student's
