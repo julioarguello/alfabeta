@@ -272,15 +272,24 @@ en euskera y el castellano es una utility»), and noted that he prints in greysc
   names — for spec 006, the read profile's session, the school account's password and the link of
   the `family` account that sends its notices (spec 004). Spec 006's read
   uses a browser profile alfabeta keeps for the student in the data folder (II), and may run inside a
-  container on the Mac (Docker) that mounts it. The profile is signed in by alfabeta's deterministic
+  container on the Mac (Docker) that mounts it. Once spec 006 FR-037's measurements pass, the
+  scheduled read runs whole in that container — the sign-in, the capture and every phase after
+  them, up to Drive, the calendar and the backup — and the command the launchd agent starts is only
+  its launcher, which never runs a phase itself (spec 006 FR-034; the operator, 2026-12-03: «la
+  idea es que el contenedor haga todo», «no quiero dividir responsabilidades entre diferentes
+  runtimes»); until then the read runs as before. The profile is signed in by alfabeta's deterministic
   script with the password the family stored in the keychain, under III's conditions; when the
   script stops (IV), the read stops and the family is told, and that day's read is the family's
   usual sync (spec 006 FR-032). A read on the Mac's own Chrome, which spec 006 also specifies, is
   signed in by the family by hand in a window alfabeta starts and does not drive. alfabeta reads
   with either session only through the browser guard of IV. The session and the password are
-  secrets on the Mac like the browser session above, and never leave it: the password reaches the
-  container only on its standard input, never as an environment variable, an argument or a
-  file. Python 3.12 for the
+  secrets on the Mac like the browser session above, and never leave it: the password, and the
+  Google links the read's phases use, stay in the keychain and reach the container only on its
+  standard input, never as an environment variable, an argument, in the image or in a file on the
+  Mac's disk. Inside, they are kept for the container's life in a secrets folder held in its memory
+  (`tmpfs`, kept out of swap as spec 006 FR-035 says), each readable only by the phase that uses
+  it — the browser's phases never read a Google link — and gone when the container is removed (the operator, 2026-12-03: «montar un directorio
+  efímero de secretos»). Python 3.12 for the
   scripts; JavaScript only inside the browser, to extract pages and to guard them.
 - **Configuration**: the `*-env` pattern with *template mirroring* (`template.*` → the student's
   configuration), or its equivalent in a structured format (TOML, which allows a comment per key,
@@ -374,4 +383,4 @@ en euskera y el castellano es una utility»), and noted that he prints in greysc
   MUST verify compliance with this constitution. Complexity that departs from IX MUST be justified
   in writing. The operator may stop, revert or take back any approval at any time.
 
-**Version**: 2.14.0 | **Ratified**: 2026-10-25 | **Last Amended**: 2026-12-01
+**Version**: 2.15.0 | **Ratified**: 2026-10-25 | **Last Amended**: 2026-12-03
