@@ -875,7 +875,9 @@ def build_parser() -> argparse.ArgumentParser:
     dl = groups.add_parser("download", help="the browser's downloads folder").add_subparsers(dest="verb", required=True)
     collect = dl.add_parser("collect", help="move this run's captures and the planned attachments to data/")
     collect.add_argument("--wait", type=int, default=0)
-    collect.add_argument("--folder", help="take the captures from this folder instead of [downloads] folder")
+    collect.add_argument(
+        "--folder", type=Path, help="take the captures and attachments from this folder instead of [downloads] folder"
+    )
 
     dec = groups.add_parser("decision", help="Claude's proposals and the family's decisions").add_subparsers(
         dest="verb", required=True
