@@ -46,7 +46,7 @@ comentario de clase», «Ningún comentario privado»), so the shape of a page w
 - whether each comment carries a stable id in the page;
 - how the page marks the author's role (the teacher, the student, a classmate) and the date (relative or absolute).
 
-A live probe, observe-only and with no press, measures them after a real read (research R1, to be written). A button
+A live probe, observe-only and with no press, measures them after a real read (research R1, [research.md](research.md)). A button
 that must be pressed to show comments is a question for the operator, as «Ver más publicaciones» was (#288).
 
 Out of this spec:
