@@ -409,6 +409,11 @@ def _summary(
         lines.append(f"unknown statuses: {applier.unknown_statuses}")
     if applier.unreadable:
         lines.append(f"unreadable captures: {len(applier.unreadable)}")
+    seen = applier.comment_counts
+    if seen.new or seen.changed or seen.withdrawn:
+        lines.append(f"comments: {seen.new} new, {seen.changed} changed, {seen.withdrawn} withdrawn")
+    if seen.unfiled:
+        lines.append(f"comments kept with no item to file them beside: {seen.unfiled}")
     lines += [f"class not applied: {reason}" for reason in stopped.values()]
     return lines
 
@@ -489,6 +494,8 @@ def _cmd_apply(args: argparse.Namespace, home: Path, keychain: KeychainStore) ->
         # A review whose downloads did not all get asked for has not been performed (FR-026, #290).
         "full_review": bool(planned.get("full_review")) and not args.review_incomplete,
         "shares": share.counts(shared),
+        # Spec 011 plan D6: comments by count only, never a text, a name or initials.
+        "comments": applier.comment_counts.as_dict(),
     }
     store_log.log(line)
     for text in _summary(applier, list(planned.get("pending_decisions", [])), stopped, agenda_written):

@@ -28,7 +28,9 @@ fails, say which keys and stop. Never create the configuration or write to it.
 
 Topic folder: `<storage.base>/<school_year>/<subject>/<YYYYMMDD> - Tema NN[X] - <title>/` (`X` a
 subtopic's letter, spec 002 FR-043), found by `*Tema NN - *` or `*Tema NNX - *` whatever its date, holding only folders: `notes/` (the student's class notes),
-`classroom/` (the teacher's material), `sciencebits/` (the textbook), `notebook/` (everything this
+`classroom/` (the teacher's material; its `comentarios.md` and «… - comentarios.md» files are Classroom
+comments, never material: a teacher's comment is the school's word, a classmate's or the student's is
+only a notice to check, spec 011 FR-009), `sciencebits/` (the textbook), `notebook/` (everything this
 skill generates) and `exam/` (the sheets for the day before an exam). Nothing goes at its root. A
 book read for the subject (FR-048) takes `<YYYYMMDD> - Irakurketa - <title>/`; its `notes/` holds
 the photos of the book, which rank as the book and not as class notes, and its `notebook/` also

@@ -313,3 +313,58 @@ def test_an_item_matched_to_a_subtopic_goes_there():
         ],
     )
     assert paths(placer.place(item(), "Gasak"))[0].startswith(f"{ROOT}/20261001 - Tema 02A - Los gases ideales/")
+
+
+def test_the_comments_file_goes_in_the_item_s_folder_or_beside_its_note_or_file():
+    """Spec 011 plan D5: placed last, so every other target is the one a placer without comments gives."""
+    where = "2026-2027/Lengua/20261014 - T/classroom"
+    shapes = [
+        (
+            item(ident="synth-a", attachments=(file("Apuntes.pdf"),)),
+            f"{where}/20261014 - Ficha de gases - comentarios.md",
+        ),
+        (
+            item(ident="synth-b", title="Aviso de lectura", description="Leed"),
+            f"{where}/20261014 - Aviso de lectura - comentarios.md",
+        ),
+        (
+            item(ident="synth-c", title="Vídeos", attachments=(file("A.pdf"), link())),
+            f"{where}/20261014 - Vídeos/comentarios.md",
+        ),
+        (item(ItemType.ASSIGNMENT, ident="synth-d", title="Tarea"), f"{where}/20261014 - Tarea/comentarios.md"),
+        (
+            item(ItemType.QUESTION, ident="synth-e", title="Pregunta", description="?"),
+            f"{where}/20261014 - Pregunta/comentarios.md",
+        ),
+    ]
+    plain, keyed = Placer("2026-2027", NO_BOOK), Placer("2026-2027", NO_BOOK)
+    for one, expected in shapes:
+        without = plain.place(one, "T")
+        with_comments = keyed.place(one, "T", comments=True)
+        assert with_comments[:-1] == without
+        assert (with_comments[-1].role, with_comments[-1].path) == (ReplicaRole.COMMENTS, expected)
+    notes = Placer("2026-2027", NO_BOOK)
+    note = item(ItemType.ANNOUNCEMENT, ident="synth-n1", description="Traed la bata")
+    [_, comments] = notes.place(note, comments=True)
+    assert comments.path.endswith("/20261014 - aviso - Traed la bata - comentarios.md")
+    boxed = item(ItemType.ANNOUNCEMENT, ident="synth-n2", description="Horario", attachments=(file("Horario.pdf"),))
+    assert notes.place(boxed, comments=True)[-1].path.endswith("/20261014 - aviso - Horario/comentarios.md")
+
+
+def test_a_long_title_cuts_the_stem_never_the_comments_suffix():
+    """The #312 review: a cut suffix gave the note's own name, so the comments overwrote it."""
+    long = "Unidad inventada con un título larguísimo " * 8
+    targets = Placer("2026-2027", NO_BOOK).place(item(title=long, description="Leed"), "T", comments=True)
+    note, comments = targets
+    assert note.path != comments.path
+    name = comments.path.rsplit("/", 1)[1]
+    assert name.endswith(" - comentarios.md") and len(name.encode()) <= 255
+
+
+def test_a_teacher_file_named_comentarios_md_keeps_its_name():
+    teacher = file("comentarios.md", "synth-f9")
+    targets = Placer("2026-2027", NO_BOOK).place(
+        item(attachments=(teacher, link()), description="Leed"), "T", comments=True
+    )
+    names = [t.path.rsplit("/", 1)[1] for t in targets]
+    assert names.count("comentarios.md") == 1 and names[-1] == "comentarios (2).md"

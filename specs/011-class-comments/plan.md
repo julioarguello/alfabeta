@@ -118,7 +118,15 @@ from the capture, so withdrawn comments stay in it:
   student), the date as Classroom showed it and the text;
 - a withdrawn comment is marked «retirado de Classroom».
 
-Spec 005's living file and every other reader of a topic's folder skip it.
+Spec 005's living file and every other reader of a topic's folder skip it; the study-pack skill reads it as
+comments, never as the teacher's material.
+
+Known limits, accepted (#312 review):
+
+- The comments file's name is registered like any other, so a later item whose own name is exactly that name
+  on the same day is numbered.
+- A single-file material whose file never arrived keeps its comments beside the missing file, while its
+  `enlaces.md` goes in a folder named after it.
 
 ### D6 — Lines and logs
 
