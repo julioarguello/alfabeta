@@ -30,6 +30,7 @@ UNCLASSIFIED = "unclassified"
 _KIND_HEADINGS = {CLASS: "Comentarios de la clase", PRIVATE: "Comentarios privados"}
 _ROLE_WORDS = {TEACHER: "profesor", STUDENT: "alumno", CLASSMATE: "compañero", UNCLASSIFIED: "sin clasificar"}
 WITHDRAWN = "retirado de Classroom"
+_NO_TEXT = "(sin texto)"
 
 
 @dataclass
@@ -267,7 +268,7 @@ class Keeper:
                 if r["withdrawn"]:
                     head += f" · {WITHDRAWN}"
                 # Quoted, so a comment's own lines can never read as another comment's heading.
-                text = str(r["versions"][-1]["text"]).strip() or "(sin texto)"
+                text = str(r["versions"][-1]["text"]).strip() or _NO_TEXT
                 lines += ["", head, "", *(f"> {line}".rstrip() for line in text.splitlines())]
         return "\n".join(lines) + "\n"
 
