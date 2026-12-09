@@ -144,6 +144,20 @@ MORE_ROW = '<li data-stream-item-type="5" data-stream-item-id="{n}"><span class=
 PDF = b"%PDF-1.4 fichero inventado\n"
 HUGE = PDF * 4000  # about 108 KB: over a cap a test sets, under none of the read's own
 
+# Mode `comments` (spec 011): the assignment's header names COMMENT_TEACHER, the Google bar the
+# account's name, and a private thread of two rows, drawn twice as the real page does. Invented names.
+COMMENT_TEACHER = "Profesora Inventada"
+COMMENT_STUDENT = "Alumno Inventado Prueba"
+COMMENT_ROW = (
+    '<div class="G0rp"><a role="group" aria-label="Comentario publicado por {name}">{name}</a>'
+    '<span class="FGKRlc">• {date}</span><div class="IMeGIf">{text}</div>'
+    '<div data-comment-id="{id}" data-user-id="visor-inventado"><ul role="menu" aria-label="Más opciones del comentario">'
+    "{menu}</ul></div></div>"
+)
+COMMENT_THREAD = "<section><h2>2 comentarios privados</h2>{rows}</section>" * 2 + (
+    '<a aria-label="Cuenta de Google: {student}&#10;(alumno@example.org)"></a>'
+)
+
 ROUTES = [
     (r"^/u/5/w/[^/]+/t/all$", "classwork.html"),
     (r"^/u/5/c/[^/]+/a/[^/]+/details$", "assignment-detail.html"),
@@ -417,6 +431,23 @@ class _Handler(http.server.BaseHTTPRequestHandler):
                     body = body.replace(b"</body>", long.encode() + b"</body>", 1)
                 if name == "classwork.html":
                     body = body.replace(b"</body>", ANSWER_MORE.encode() + b"</body>", 1)
+                if mode == "comments" and name == "assignment-detail.html":
+                    rows = COMMENT_ROW.format(
+                        id="c1", name=COMMENT_TEACHER, date="3 nov", text="Revisa el 4.", menu=""
+                    ) + COMMENT_ROW.format(
+                        id="c2",
+                        name=COMMENT_STUDENT,
+                        date="Ayer",
+                        text="Hecho.",
+                        menu='<li role="menuitem"><span>Eliminar</span></li>',
+                    )
+                    thread = COMMENT_THREAD.format(rows=rows, student=COMMENT_STUDENT)
+                    body = body.replace(
+                        b'<div class="YVvGBb">texto 163</div>',
+                        f'<div class="YVvGBb">{COMMENT_TEACHER}</div>'.encode(),
+                        1,
+                    )
+                    body = body.replace(b"</body>", thread.encode() + b"</body>", 1)
                 if mode == "more" and name == "classwork.html":
                     rows = "".join(MORE_ROW.format(n=9300 + i) for i in range(10))
                     late = json.dumps("".join(MORE_ROW.format(n=9300 + i) for i in range(10, 12)))

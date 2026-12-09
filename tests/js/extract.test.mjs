@@ -17,7 +17,7 @@ function page(name) {
 const extract = page("home").window.alfabetaExtract;
 
 // A fake browser: each allowed path serves a synthetic page; every visit and event is recorded.
-function fakeBrowser({ plant = false, override = {} } = {}) {
+function fakeBrowser({ plant = false, override = {}, prepare = null } = {}) {
   let clock = Date.UTC(2026, 9, 27, 15, 0, 0);
   const visits = [];
   const events = [];
@@ -37,6 +37,7 @@ function fakeBrowser({ plant = false, override = {} } = {}) {
     for (const kind of ["click", "submit"]) doc.addEventListener(kind, (e) => events.push(kind + ":" + e.target.tagName), true);
     dom.window.HTMLFormElement.prototype.submit = () => events.push("form.submit()");
     if (plant) plantPrivate(doc);
+    if (prepare) prepare(doc, path);
     return { doc, path };
   };
   return {
@@ -74,10 +75,10 @@ function plantPrivate(doc) {
   }
 }
 
-async function capture(options) {
+async function capture(options = {}) {
   const browser = fakeBrowser(options);
   const result = await extract.captureClass({
-    run: "r1", classId: "synth-1", title: "Clase inventada", account: 5, ...browser,
+    run: "r1", classId: "synth-1", title: "Clase inventada", account: 5, ...browser, ...(options.extract || {}),
   });
   // Objects built inside jsdom's realm: compare them as JSON, as the capture is written.
   return { result: JSON.parse(JSON.stringify(result)), browser };
@@ -900,4 +901,211 @@ test("only the stream is scrolled: «Trabajo de clase» and an item page are not
       dom.window.close();
     }
   }
+});
+
+// Comments (spec 011, research R1, plan D1–D2). Threads are planted with the shape research R1 measured;
+// every name and text below is invented.
+const TEACHER = "Profesora Inventada";
+const STUDENT = "Álvaro Ejemplo Prueba";
+const CLASSMATE = "Compañera Ficticia Uno";
+const fakeHash = async (key, name) => `h(${key}:${[...name].length})`;
+
+function commentRow(doc, { id, name, date, text, own = false }) {
+  const row = doc.createElement("div");
+  row.className = "G0rp";
+  row.innerHTML = '<a role="group"></a><span class="FGKRlc"></span><div class="IMeGIf"></div><div><ul role="menu"></ul></div>';
+  const author = row.querySelector("a");
+  author.setAttribute("aria-label", `Comentario publicado por ${name}`);
+  author.textContent = name;
+  row.querySelector(".FGKRlc").textContent = `• ${date}`;
+  row.querySelector(".IMeGIf").textContent = text;
+  const menu = row.querySelector("ul");
+  menu.setAttribute("aria-label", `Más opciones del comentario: "${text}"`);
+  menu.parentElement.setAttribute("data-comment-id", id);
+  menu.parentElement.setAttribute("data-user-id", "visor-inventado"); // the viewer's, on every row
+  if (own) menu.innerHTML = '<li role="menuitem"><span>Eliminar</span></li>';
+  return row;
+}
+
+// A thread: its count heading, then its rows; `twice` draws it again, as the page's two layouts do.
+function plantThread(parent, heading, rows, { twice = false } = {}) {
+  const doc = parent.ownerDocument;
+  for (let i = 0; i < (twice ? 2 : 1); i++) {
+    const section = doc.createElement("section");
+    const h = doc.createElement("h2");
+    h.innerHTML = `<span>${heading}</span>`;
+    section.appendChild(h);
+    for (const r of rows) section.appendChild(commentRow(doc, r));
+    parent.appendChild(section);
+  }
+}
+
+function plantAccount(doc, name) {
+  const a = doc.createElement("a");
+  a.setAttribute("aria-label", `Cuenta de Google: ${name}\n(alumno@example.org)`);
+  doc.body.prepend(a);
+}
+
+// The assignment's header names TEACHER; she and the student talk in its private thread.
+function plantAssignment(doc, path, { account = STUDENT, rows = null, heading = "3 comentarios privados" } = {}) {
+  if (!/\/a\/[^/]+\/details$/.test(path)) return;
+  doc.querySelector(".rec5Nb .YVvGBb").textContent = TEACHER;
+  if (account) plantAccount(doc, account);
+  plantThread(doc.body, heading, rows || [
+    { id: "c1", name: TEACHER, date: "3 nov", text: "Revisa el ejercicio 4." },
+    { id: "c2", name: STUDENT, date: "Ayer", text: "Ya está corregido.", own: true },
+    { id: "c3", name: TEACHER, date: "10:34", text: "Bien." },
+  ], { twice: true });
+  plantThread(doc.body, "Ningún comentario de clase", []);
+}
+
+const KEYED = { extract: { commentKey: "k1", hash: fakeHash } };
+const assignmentOf = (result) => result.items.find((i) => i.type === "assignment");
+
+test("a thread is read once, by its heading, and is whole when its count matches", () => {
+  const doc = page("assignment-detail").window.document;
+  plantAssignment(doc, "/u/5/c/x/a/y/details");
+  const { threads, unreadable } = JSON.parse(JSON.stringify(extract.readThreads(doc.body)));
+  assert.equal(unreadable, 0);
+  assert.equal(threads.private.count, 3);
+  assert.deepEqual(threads.private.rows.map((r) => r.id), ["c1", "c2", "c3"]);
+  assert.deepEqual(threads.private.rows.map((r) => r.date_text), ["3 nov", "Ayer", "10:34"]);
+  assert.deepEqual(threads.private.rows.map((r) => r.can_delete), [false, true, false]);
+  assert.deepEqual(threads.class, { count: 0, rows: [] });
+});
+
+test("with a key, every name becomes initials and a hash, with the flags the role needs", async () => {
+  const { result } = await capture({ ...KEYED, prepare: (doc, path) => plantAssignment(doc, path) });
+  const { private: thread, class: open } = assignmentOf(result).detail.comments;
+  assert.equal(thread.whole, true);
+  assert.deepEqual(open, { count: 0, whole: true, rows: [] });
+  assert.deepEqual(thread.rows.map((r) => [r.initials, r.is_student, r.is_author]), [
+    ["PI", false, true], ["AEP", true, false], ["PI", false, true],
+  ]);
+  assert.equal(thread.rows[1].person, "h(k1:21)");
+  assert.equal(thread.rows[0].text, "Revisa el ejercicio 4.");
+  assert.equal(result.damaged_names, 0);
+});
+
+test("no name, account address or comment label reaches the capture", async () => {
+  const { result } = await capture({ ...KEYED, prepare: (doc, path) => plantAssignment(doc, path) });
+  const json = JSON.stringify(result);
+  for (const leak of [TEACHER, STUDENT, "alumno@example.org", "Comentario publicado por", "Más opciones del comentario", "visor-inventado"]) {
+    assert.ok(!json.includes(leak), leak);
+  }
+});
+
+test("«Eliminar» and the account's name must agree, or the row is unclassified", async () => {
+  const rows = [
+    { id: "c1", name: STUDENT, date: "3 nov", text: "a", own: false },
+    { id: "c2", name: TEACHER, date: "3 nov", text: "b", own: true },
+  ];
+  const { result } = await capture({ ...KEYED, prepare: (doc, path) => plantAssignment(doc, path, { rows, heading: "2 comentarios privados" }) });
+  assert.deepEqual(assignmentOf(result).detail.comments.private.rows.map((r) => r.is_student), [null, null]);
+  const { result: noAccount } = await capture({ ...KEYED, prepare: (doc, path) => plantAssignment(doc, path, { account: null }) });
+  assert.deepEqual(assignmentOf(noAccount).detail.comments.private.rows.map((r) => r.is_student), [false, null, false]);
+});
+
+test("a heading that counts more rows than are shown is not whole", async () => {
+  const { result } = await capture({ ...KEYED, prepare: (doc, path) => plantAssignment(doc, path, { heading: "4 comentarios privados" }) });
+  const thread = assignmentOf(result).detail.comments.private;
+  assert.equal(thread.count, 4);
+  assert.equal(thread.whole, false);
+});
+
+test("with no key comments are absent, with a hash that fails they are null, and the item is otherwise as before", async () => {
+  const prepare = (doc, path) => plantAssignment(doc, path);
+  const { result: plain } = await capture({ prepare });
+  const { result: failing } = await capture({ prepare, extract: { commentKey: "k1", hash: async () => { throw new Error("no crypto"); } } });
+  const { result: keyed } = await capture({ ...KEYED, prepare });
+  // No key: no `comments` at all, the capture as before spec 011. A failing hash: `null`, not read.
+  assert.ok(!("comments" in assignmentOf(plain).detail));
+  assert.ok(plain.stream.every((p) => !("comments" in p)));
+  assert.equal(plain.damaged_names, undefined);
+  assert.equal(assignmentOf(failing).detail.comments, null);
+  // A thread with no row needs no hash, so only one with rows can fail.
+  assert.ok(failing.stream.every((p) => p.comments === null || Object.values(p.comments).every((th) => !th.rows.length)));
+  const without = (r) => r.items.map((i) => ({ ...i, detail: { ...i.detail, comments: undefined } }));
+  assert.deepEqual(without(keyed), without(plain));
+  assert.deepEqual(keyed.stream.map((p) => ({ ...p, comments: undefined })), plain.stream.map((p) => ({ ...p, comments: undefined })));
+});
+
+test("on the stream, an announcement's class comments are read, its author taken as an author", async () => {
+  const prepare = (doc, path) => {
+    if (!/^\/u\/\d+\/c\/[^/]+$/.test(path)) return;
+    const [first] = doc.querySelectorAll("[data-stream-item-id] .s2g3Xd");
+    first.querySelector("h2").remove(); // the fixture's own heading is replaced by a thread with rows
+    plantThread(first, "2 comentarios de clase", [
+      { id: "s1", name: TEACHER, date: "22 sept", text: "Traed el libro." },
+      { id: "s2", name: CLASSMATE, date: "22 sept", text: "¿Qué libro?" },
+    ]);
+  };
+  const { result } = await capture({ ...KEYED, override: { "/u/5/c/synth-1": "stream-announcements" }, prepare });
+  const withRows = result.stream.filter((p) => p.comments && p.comments.class && p.comments.class.rows.length);
+  assert.equal(withRows.length, 1);
+  assert.deepEqual(withRows[0].comments.class.rows.map((r) => [r.initials, r.is_author, r.is_student]), [["PI", true, false], ["CFU", false, false]]);
+  assert.equal(withRows[0].comments.class.whole, true);
+  for (const leak of [CLASSMATE, TEACHER, "Comentario publicado por"]) assert.ok(!JSON.stringify(result).includes(leak), leak);
+});
+
+test("a row Google drew without its author, date or text, or with no heading above it, leaves its holder unread", async () => {
+  const strip = (selector) => (doc, path) => {
+    plantAssignment(doc, path);
+    if (/\/a\/[^/]+\/details$/.test(path)) for (const e of doc.querySelectorAll(`.G0rp ${selector}`)) e.remove();
+  };
+  for (const selector of ["a[role=group]", ".FGKRlc", ".IMeGIf", "[data-comment-id]"]) {
+    const { result } = await capture({ ...KEYED, prepare: strip(selector) });
+    assert.equal(assignmentOf(result).detail.comments, null, selector);
+  }
+  const reworded = (doc, path) => {
+    plantAssignment(doc, path);
+    for (const h of doc.querySelectorAll("section > h2")) h.textContent = "Conversación privada";
+  };
+  const { result } = await capture({ ...KEYED, prepare: reworded });
+  assert.equal(assignmentOf(result).detail.comments, null);
+});
+
+test("the stream's threads are read before the first hash: a frame removed meanwhile loses nothing", async () => {
+  let streamDoc = null;
+  const prepare = (doc, path) => {
+    if (!/^\/u\/\d+\/c\/[^/]+$/.test(path)) return;
+    streamDoc = doc;
+    for (const block of doc.querySelectorAll("[data-stream-item-id] .s2g3Xd")) {
+      block.querySelector("h2").remove();
+      plantThread(block, "1 comentario de clase", [{ id: `s-${block.parentElement.getAttribute("data-stream-item-id")}`, name: CLASSMATE, date: "1 oct", text: "x" }]);
+    }
+  };
+  const hash = async (key, name) => {
+    if (streamDoc) streamDoc.body.innerHTML = ""; // the loader removed the frame
+    return fakeHash(key, name);
+  };
+  const { result } = await capture({ override: { "/u/5/c/synth-1": "stream-announcements" }, prepare, extract: { commentKey: "k1", hash } });
+  const read = result.stream.filter((p) => p.comments && p.comments.class.rows.length);
+  assert.equal(read.length, result.stream.length);
+});
+
+test("initials take whole code points, never half of a pair", () => {
+  assert.equal(extract.initials("\u{1F600}Ana Pérez"), "\u{1F600}P");
+});
+
+test("without comments a page's reading is the one before spec 011; with them a new row changes it", () => {
+  const doc = page("assignment-detail").window.document;
+  const path = "/u/5/c/x/a/y/details";
+  const before = extract.pageReading(path, doc);
+  const keyed = extract.pageReading(path, doc, true);
+  plantAssignment(doc, path);
+  assert.equal(extract.pageReading(path, doc), before);
+  assert.equal(before, JSON.stringify(extract.readDetail(doc)));
+  assert.notEqual(extract.pageReading(path, doc, true), keyed);
+});
+
+test("names holding U+FFFD are counted, never returned", async () => {
+  const rows = [{ id: "c1", name: "Prof\uFFFDsora Rota", date: "3 nov", text: "a" }];
+  const { result } = await capture({ ...KEYED, prepare: (doc, path) => plantAssignment(doc, path, { rows, heading: "1 comentario privado" }) });
+  assert.equal(result.damaged_names, 1);
+  assert.ok(!JSON.stringify(result).includes("Rota"));
+});
+
+test("initials drop accents and keep one letter per word", () => {
+  assert.equal(extract.initials("Álvaro  ejemplo Ñúñez"), "AEN");
 });

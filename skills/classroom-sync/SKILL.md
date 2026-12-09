@@ -89,6 +89,8 @@ Below, `alfabeta <command>` stands for that line.
    (`session_expired`, `challenge`, `unexpected_ui`) is saved and collected like a capture: capture
    no more classes and go on to step 7 with what you have; the run ends `partial` with that reason.
    `complete: false` means some page did not load; the next run reads it again.
+   Pass no `commentKey`: this path reads no comment (spec 011 plan D3). The key lives in the
+   keychain and reaches only the container read, on stdin; it is never pasted into a page.
 7. **Match the topics.** `alfabeta classroom plan` (with `--subject <short name>` when the family asked for one).
    `no_state` from `plan` or `apply` means the student's state file is gone while the base folder holds copies
    (spec 001 FR-035a): stop, write nothing and tell the family to run `alfabeta backup restore --student <id>`

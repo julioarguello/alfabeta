@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 from jsonschema import Draft202012Validator
@@ -55,3 +56,42 @@ def test_packaged_schemas_are_the_contracts(name: str):
 
 def test_the_template_is_the_contract():
     assert config.TEMPLATE.read_bytes() == (CONTRACTS / "config-template.toml").read_bytes()
+
+
+def _with_comments(row_extra: dict[str, object] | None = None) -> dict[str, Any]:
+    """class-synth-1 with spec 011's comments on an item and a post, as a keyed read writes them."""
+    capture = json.loads((FIXTURES / "class-synth-1.json").read_text())
+    row = {
+        "id": "c1",
+        "initials": "PI",
+        "person": "0" * 64,
+        "is_student": False,
+        "is_author": True,
+        "date_text": "3 nov",
+        "text": "Texto inventado.",
+        **(row_extra or {}),
+    }
+    capture["items"][0]["detail"]["comments"] = {
+        "private": {"count": 1, "whole": True, "rows": [row]},
+        "class": {"count": 0, "whole": True, "rows": []},
+    }
+    capture["stream"][0]["comments"] = None
+    capture["damaged_names"] = 0
+    return capture
+
+
+def _errors(instance: dict[str, Any]) -> list[str]:
+    schema = json.loads((CONTRACTS / "capture.schema.json").read_text())
+    validator = Draft202012Validator(schema, format_checker=Draft202012Validator.FORMAT_CHECKER)
+    return [f"{list(e.path)}: {e.message}" for e in validator.iter_errors(instance)]  # pyright: ignore[reportUnknownMemberType]
+
+
+def test_a_capture_with_comments_follows_the_schema():
+    assert _errors(_with_comments()) == []
+
+
+def test_a_comment_row_cannot_carry_a_name():
+    """Spec 011 FR-001a: a row holds initials and a hash; a name in any field is refused."""
+    assert _errors(_with_comments({"name": "Nombre Inventado"})) != []
+    assert _errors(_with_comments({"person": "Nombre Inventado"})) != []
+    assert _errors(_with_comments({"initials": "Nombre Inventado"})) != []

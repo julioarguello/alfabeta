@@ -218,15 +218,29 @@ CLASSES_JS = """
 }
 """
 
+# Spec 011 plan D1: with the student's key, each comment author's name becomes an HMAC-SHA256 inside
+# the page; with none (`null`) no comment is read.
 CLASS_JS = """
-async ({ run, classId, title, account, pace }) => {
+async ({ run, classId, title, account, pace, commentKey }) => {
   const X = window.alfabetaExtract;
+  let hash = null;
+  if (commentKey) {
+    // A key the page cannot use leaves every comment unread (`null`), never the class.
+    hash = async () => { throw new Error("no hmac"); };
+    try {
+      const enc = new TextEncoder();
+      const key = await crypto.subtle.importKey("raw", enc.encode(commentKey), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+      hash = async (_key, name) => [...new Uint8Array(await crypto.subtle.sign("HMAC", key, enc.encode(name)))]
+        .map((b) => b.toString(16).padStart(2, "0")).join("");
+    } catch (_) { /* the throwing hash stays */ }
+  }
   const capture = await X.captureClass({
     run, classId, title, account,
-    load: X.iframeLoader(window),
+    load: X.iframeLoader(window, { comments: Boolean(commentKey) }),
     sleep: (ms) => new Promise((r) => setTimeout(r, ms * pace)),
     now: () => new Date(),
     random: Math.random,
+    commentKey, hash,
   });
   return { name: X.fileName(capture), capture };
 }
@@ -568,7 +582,24 @@ def died(page: Any, crash: Crash) -> bool:
     return False
 
 
-def capture(page: Any, guard: Guard, run: str, out: Path, crash: Crash) -> dict[str, Any]:
+def comment_counts(capture: dict[str, Any]) -> dict[str, int]:
+    """Spec 011 plan D6: counts only, never a text, a name or initials; empty when none were read."""
+    if "damaged_names" not in capture:
+        return {}
+    holders = [i.get("detail") or {} for i in capture.get("items", [])] + list(capture.get("stream", []))
+    threads = [t for h in holders if h.get("comments") for t in h["comments"].values()]
+    return {
+        "comments": sum(len(t["rows"]) for t in threads),
+        "comment_threads_not_whole": sum(1 for t in threads if not t["whole"]),
+        "comment_holders_unread": sum(1 for h in holders if "comments" in h and h["comments"] is None),
+        "comment_rows_unclassified": sum(1 for t in threads for r in t["rows"] if r["is_student"] is None),
+        "damaged_names": int(capture["damaged_names"]),
+    }
+
+
+def capture(
+    page: Any, guard: Guard, run: str, out: Path, crash: Crash, comment_key: str | None = None
+) -> dict[str, Any]:
     """The extractor's calls over every class; returns the end event's fields.
 
     A class that raises stops alone (`unexpected_ui`), unless the page died: no class after it could
@@ -604,6 +635,7 @@ def capture(page: Any, guard: Guard, run: str, out: Path, crash: Crash) -> dict[
                     "title": cls["title"],
                     "account": classes["account_index"],
                     "pace": PACE,
+                    "commentKey": comment_key,
                 },
             )
         except Exception as err:
@@ -629,6 +661,7 @@ def capture(page: Any, guard: Guard, run: str, out: Path, crash: Crash) -> dict[
                 "type": c["type"],
                 "reason": c.get("reason"),
                 "complete": c.get("complete"),
+                **comment_counts(c),
             }
         )
         if c["type"] == "class":
@@ -1116,7 +1149,7 @@ def run(request: dict[str, Any]) -> dict[str, Any]:
                 end.update(fetch(page, guard, list(request["fetch"]), OUT, started + LARGE_UNTIL_SECONDS))
                 return end
             end["step"] = "classes"
-            end.update(capture(page, guard, str(request["run"]), OUT, crash))
+            end.update(capture(page, guard, str(request["run"]), OUT, crash, request.get("comment_key") or None))
             return end
         except Exception as err:  # never a traceback (it could carry what was typed); the step is kept
             crash.caught(err)

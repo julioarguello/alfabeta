@@ -338,9 +338,42 @@ def test_a_full_read_collects_plans_and_applies_once(tmp_path: Path) -> None:
 def test_the_password_goes_on_stdin_only_with_the_sign_in_allowed(tmp_path: Path) -> None:
     container = FakeContainer(OK)
     _go(tmp_path, container)
+    key = container.requests[0]["comment_key"]
     assert container.requests == [
-        {"run": container.requests[0]["run"], "account": ACCOUNT, "password": PASSWORD, "signin": True}
+        {
+            "run": container.requests[0]["run"],
+            "account": ACCOUNT,
+            "password": PASSWORD,
+            "signin": True,
+            "comment_key": key,
+        }
     ]
+
+
+def test_the_comments_key_is_made_once_and_sent_on_stdin_only(tmp_path: Path) -> None:
+    """Spec 011 plan D3: one key per student in the keychain, on stdin, never in the log or a line."""
+    store = FakeStore()
+    container = FakeContainer(OK)
+    _, _, _, data = _go(tmp_path, container, store=store)
+    key = store.secrets["comments-key-" + STUDENT]
+    assert len(key) == 64 and container.requests[0]["comment_key"] == key
+    assert _log(data)[-1]["comments_key"] == "new"
+    _go(tmp_path, container, store=store)
+    assert container.requests[1]["comment_key"] == key and _log(data)[-1]["comments_key"] == "kept"
+    assert key not in (data / "log.jsonl").read_text()
+
+
+def test_a_keychain_that_gives_no_comments_key_still_reads(tmp_path: Path) -> None:
+    class NoKeyStore(FakeStore):
+        def get(self, account: str) -> str | None:
+            if account.startswith("comments-key-"):
+                raise KeychainError("refused")
+            return super().get(account)
+
+    container = FakeContainer(OK)
+    result, _, _, data = _go(tmp_path, container, store=NoKeyStore())
+    assert "comment_key" not in container.requests[0] and container.requests[0]["password"] == PASSWORD
+    assert result["outcome"] == "ok" and _log(data)[-1]["comments_key"] == "unavailable"
 
 
 def test_inside_claude_code_no_password_and_no_notification(tmp_path: Path) -> None:

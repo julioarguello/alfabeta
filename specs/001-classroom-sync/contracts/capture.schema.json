@@ -86,7 +86,8 @@
                   "returned_text": { "type": ["string", "null"], "description": "Date the assignment was returned, if shown" },
                   "teacher_comment": { "type": ["string", "null"] },
                   "attachments": { "$ref": "#/$defs/attachments" },
-                  "submission": { "$ref": "#/$defs/attachments" }
+                  "submission": { "$ref": "#/$defs/attachments" },
+                  "comments": { "$ref": "#/$defs/comments" }
                 }
               }
             }
@@ -102,10 +103,12 @@
               "id": { "type": "string" },
               "created_text": { "type": "string", "description": "«Fecha de creación: 22 sept» (creation date)" },
               "text": { "type": "string" },
-              "attachments": { "$ref": "#/$defs/attachments" }
+              "attachments": { "$ref": "#/$defs/attachments" },
+              "comments": { "$ref": "#/$defs/comments" }
             }
           }
-        }
+        },
+        "damaged_names": { "type": "integer", "minimum": 0, "description": "Present when comments were read: how many shown author names held U+FFFD (spec 011 research D5). A count only" }
       }
     },
     "stop": {
@@ -118,6 +121,41 @@
         "captured_at": { "type": "string", "format": "date-time" },
         "reason": { "enum": ["session_expired", "challenge", "unexpected_ui"] },
         "class": { "type": "string", "description": "Id of the class whose capture was cut short; absent if the stop came before entering a class" }
+      }
+    },
+    "comments": {
+      "type": ["object", "null"],
+      "description": "Spec 011. Absent: the read had no key and read no comment. null: the threads could not be read. Otherwise one thread per kind the page shows. No name: an author is initials and a keyed hash (plan D1)",
+      "additionalProperties": false,
+      "properties": {
+        "class": { "$ref": "#/$defs/thread" },
+        "private": { "$ref": "#/$defs/thread" }
+      }
+    },
+    "thread": {
+      "type": "object",
+      "required": ["count", "whole", "rows"],
+      "additionalProperties": false,
+      "properties": {
+        "count": { "type": ["integer", "null"], "minimum": 0, "description": "The number the thread's heading states («Ningún» is 0); null when two headings disagree" },
+        "whole": { "type": "boolean", "description": "count equals the rows read; only a whole thread withdraws a comment" },
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "initials", "person", "is_student", "is_author", "date_text", "text"],
+            "additionalProperties": false,
+            "properties": {
+              "id": { "type": "string", "description": "Classroom's own comment id (research D1)" },
+              "initials": { "type": "string", "pattern": "^\\S*$", "maxLength": 12, "description": "One letter per word of the shown name, upper case, no space" },
+              "person": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "HMAC-SHA256 of the shown name under the student's key, in hex (research D2)" },
+              "is_student": { "type": ["boolean", "null"], "description": "«Eliminar» in the row's menu and the account's name agree; null when they do not" },
+              "is_author": { "type": "boolean", "description": "The shown name is the item's or an announcement's author on the same page" },
+              "date_text": { "type": "string", "description": "As shown, without the bullet: «10:34», «Ayer», «3 nov»" },
+              "text": { "type": "string" }
+            }
+          }
+        }
       }
     },
     "attachments": {

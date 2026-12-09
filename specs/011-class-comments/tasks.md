@@ -6,14 +6,15 @@ Tests come before the code they cover. `[P]` marks tasks that touch different fi
 
 ## Slice 2 — the extractor reads comments
 
-- [ ] T001 [P] Invented fixture pages in `tests/fixtures/classroom/pages/`. They follow the masked skeleton of research
-  R1 and use only invented names:
+- [x] T001 [P] Invented threads with the masked skeleton of research R1 and only invented names, planted by the
+  tests into the existing pages (`tests/js/extract.test.mjs`) and served by the fake Classroom's `comments` mode
+  (`tests/fake_classroom.py`):
   - an assignment with a 5-row private thread (teacher and student) and no class comment;
   - a material with one class comment by a classmate;
   - a stream with one announcement holding a teacher's comment, and one item notice holding a comment.
   - Each page carries the Google bar's account label and the thread headings with their counts. One page draws its
     thread twice.
-- [ ] T002 [P] JS tests in `tests/js/extract.test.mjs` for the reader:
+- [x] T002 [P] JS tests in `tests/js/extract.test.mjs` for the reader:
   - rows deduplicated by comment id;
   - kind by heading;
   - `whole` when the heading's count matches;
@@ -21,25 +22,25 @@ Tests come before the code they cover. `[P]` marks tasks that touch different fi
   - stream comments only under announcements;
   - the date text as shown;
   - no aria-label in the output.
-- [ ] T003 [P] JS tests for the async step:
+- [x] T003 [P] JS tests for the async step:
   - with a fake hasher, the name is replaced by initials and `person`;
   - `is_student` from «Eliminar» and the account name, `null` when they disagree;
   - `is_author` from the item's header or an announcement's author;
   - no planted name anywhere in the class capture's JSON;
   - no key, or a hasher that throws, gives `comments: null` and the material unchanged;
   - `damaged_names` counts U+FFFD.
-- [ ] T004 The reader and the async step in `extract.js`:
+- [x] T004 The reader and the async step in `extract.js`:
   - `pageReading` includes the raw rows;
   - `captureClass` takes `commentKey` and `hash`;
   - the header comment and the FR-009 wording are updated.
-- [ ] T005 [P] `comments` and `damaged_names` in both copies of `capture.schema.json`, optional, with a test that a
+- [x] T005 [P] `comments` and `damaged_names` in both copies of `capture.schema.json`, optional, with a test that a
   capture with and without them validates.
-- [ ] T006 The key in the keychain (`comments-key-<student>`): created once, read by the launcher, and sent in the
+- [x] T006 The key in the keychain (`comments-key-<student>`): created once, read by the launcher, and sent in the
   container request. `CLASS_JS` passes it with `crypto.subtle` as the hasher. Tests with the fake keychain:
   - the key is created once;
   - it is never in a log line, an argument or an event;
   - a request without it still reads.
-- [ ] T007 `SKILL.md`: the skill passes no key; comments stay unread on that path.
+- [x] T007 `SKILL.md`: the skill passes no key; comments stay unread on that path.
 
 ## Slice 3 — the host keeps them and writes the file
 
