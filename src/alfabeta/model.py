@@ -113,6 +113,7 @@ class ReplicaRole(StrEnum):
     DESCRIPTION = "description"
     MATERIAL = "material"
     ANNOUNCEMENT = "announcement"
+    COMMENTS = "comments"  # spec 011 plan D5: an item's or announcement's comments file
 
 
 class GradingState(StrEnum):

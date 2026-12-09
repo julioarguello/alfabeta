@@ -285,3 +285,12 @@ def test_a_transcription_pdfs_name_says_its_mark_and_loses_every_one(name: str, 
 def test_a_corrected_photo_names_the_page_it_corrects(name: str, corrects: str | None):
     assert corrected_base(name) == corrects
     assert page_base(name) == "IMG_1"
+
+
+def test_a_comments_file_is_never_part_of_a_living_file():
+    """Spec 011 FR-006: in an item's folder or beside it, the comments file is no notebook source."""
+    from alfabeta.notes.model import is_comments, is_part
+
+    assert is_comments("comentarios.md") and not is_part("comentarios.md")
+    assert is_comments("20261014 - Ficha - comentarios.md") and not is_part("20261014 - Ficha - comentarios.md")
+    assert is_part("20261014 - Ficha.pdf") and not is_comments("comentarios de clase.pdf")

@@ -37,6 +37,9 @@ NO_TOPIC = "No topic"
 READING_BOOK = "Irakurketa - "  # a book read for the subject (spec 002 FR-048)
 # What the student turned in, inside the assignment's folder (FR-015a, amended 2026-10-28).
 SUBMISSION_FOLDER = "submission"
+# An item's comments (spec 011 plan D5): in its folder, or beside its note or single file.
+COMMENTS_FILE = "comentarios.md"
+COMMENTS_SUFFIX = " - comentarios"
 MAX_NAME_BYTES = 255
 SUMMARY_CHARS = 60
 
@@ -152,6 +155,7 @@ class Placer:
         init=False, default_factory=dict[tuple[DecisionType, str], str]
     )
     _taken: dict[str, str] = field(init=False, default_factory=dict[str, str])
+    _item_folders: dict[str, str] = field(init=False, default_factory=dict[str, str])
 
     def __post_init__(self) -> None:
         """Index the existing topic folders by name after the date, and the confirmed matches."""
@@ -215,8 +219,28 @@ class Placer:
         self._taken[f"{folder}/{candidate}"] = item
         return candidate
 
-    def place(self, item: Item, teacher_title: str | None = None) -> list[Target]:
-        """Every file `item` produces, with paths relative to the student's base folder."""
+    def place(self, item: Item, teacher_title: str | None = None, *, comments: bool = False) -> list[Target]:
+        """Every file `item` produces, with paths relative to the student's base folder.
+
+        With `comments`, its comments file too (spec 011 plan D5), placed last so every other
+        target keeps the name it has without one: `comentarios.md` in the item's folder, else
+        «<the note's or the single file's stem> - comentarios.md» beside it.
+        """
+        targets = self._place(item, teacher_title)
+        if comments:
+            targets.append(self._comments(item, targets))
+        return targets
+
+    def _comments(self, item: Item, targets: list[Target]) -> Target:
+        folder = self._item_folders.get(item.id)
+        if folder is not None:
+            return Target(ReplicaRole.COMMENTS, "", f"{folder}/{COMMENTS_FILE}")
+        own = PurePosixPath(targets[0].path)  # a note or a single file, directly in classroom/
+        where = str(own.parent)
+        name = fit(f"{own.stem}{COMMENTS_SUFFIX}", MAX_NAME_BYTES - len(".md")) + ".md"
+        return Target(ReplicaRole.COMMENTS, "", f"{where}/{self._unique(where, name, item.id)}")
+
+    def _place(self, item: Item, teacher_title: str | None) -> list[Target]:
         topic = self.topic_folder(self.topic_name(item, teacher_title), item.posted_at)
         where = f"{self._subject_dir}/{topic}/{CLASSROOM}"
         files = [a for a in item.attachments if a.downloaded]
@@ -228,11 +252,13 @@ class Placer:
             if not item.attachments:
                 return [Target(ReplicaRole.ANNOUNCEMENT, "", f"{where}/{self._unique(where, note + '.md', item.id)}")]
             folder = f"{where}/{self._unique(where, note, item.id, is_folder=True)}"
+            self._item_folders[item.id] = folder
             return [Target(ReplicaRole.ANNOUNCEMENT, "", f"{folder}/{note}.md"), *self._inside(folder, files, links)]
 
         title = clean(item.title) or "sin título"
         if item.type in (ItemType.ASSIGNMENT, ItemType.QUESTION):
             folder = f"{where}/{self._unique(where, fit(f'{day} - {title}'), item.id, is_folder=True)}"
+            self._item_folders[item.id] = folder
             # Two files of one item may share a name: each attachment owns its numbered name (FR-015c).
             targets = [
                 Target(
@@ -265,6 +291,7 @@ class Placer:
             name = fit(f"{day} - {title}{PurePosixPath(_file_name(only)).suffix}")
             return [Target(ReplicaRole.MATERIAL, only.id, f"{where}/{self._unique(where, name, item.id)}")]
         folder = f"{where}/{self._unique(where, fit(f'{day} - {title}'), item.id, is_folder=True)}"
+        self._item_folders[item.id] = folder
         targets = self._inside(folder, files, links)
         if item.description:
             targets.append(Target(ReplicaRole.DESCRIPTION, "", f"{folder}/descripcion.md"))

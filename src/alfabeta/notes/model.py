@@ -13,7 +13,7 @@ from enum import StrEnum
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Protocol
 
-from alfabeta.placement import SUBMISSION_FOLDER
+from alfabeta.placement import COMMENTS_FILE, COMMENTS_SUFFIX, SUBMISSION_FOLDER
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -270,9 +270,15 @@ def is_announcement(name: str) -> bool:
     return bool(_ANNOUNCEMENT.match(name))
 
 
+def is_comments(name: str) -> bool:
+    """Whether a file is an item's comments file (spec 011 plan D5), never a notebook source (FR-006)."""
+    last = PurePosixPath(name).name
+    return last == COMMENTS_FILE or PurePosixPath(last).stem.endswith(COMMENTS_SUFFIX)
+
+
 def is_part(name: str) -> bool:
     """Whether a file of a Classroom item may become pages of a living file."""
-    return not (is_student_work(name) or is_previous_version(name))
+    return not (is_student_work(name) or is_previous_version(name) or is_comments(name))
 
 
 def posted_title(name: str, *, folder: bool) -> tuple[dt.date, str] | None:

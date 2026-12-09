@@ -1,0 +1,260 @@
+"""Classroom comments kept in the student's state and the comments file (spec 011, plan D4 to D5).
+
+A class capture read with the student's key carries, for each item and announcement, its threads
+with every author already reduced to initials and a keyed hash (plan D1). This module keeps them in
+`state.json` by Classroom's own comment id: each text seen is a version, a comment a whole thread in a
+complete capture no longer shows is marked withdrawn (never deleted), and one shown again is not. The
+role is set here, in code, from the page's flags and the thread's kind (FR-004), never from the
+text. Each author gets a label, their initials with a number from the second person on who shares
+them, kept for good (FR-001a). No name ever reaches this module, and nothing it returns for a log
+holds a text, initials or a label: counts only (FR-007).
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+from dataclasses import dataclass
+from typing import Any, cast
+
+from alfabeta.dates import MADRID, DateError, DateResolver
+
+CLASS = "class"
+PRIVATE = "private"
+KINDS = (CLASS, PRIVATE)
+TEACHER = "teacher"
+STUDENT = "student"
+CLASSMATE = "classmate"
+UNCLASSIFIED = "unclassified"
+
+# What the comments file calls each kind and role (plan D5).
+_KIND_HEADINGS = {CLASS: "Comentarios de la clase", PRIVATE: "Comentarios privados"}
+_ROLE_WORDS = {TEACHER: "profesor", STUDENT: "alumno", CLASSMATE: "compañero", UNCLASSIFIED: "sin clasificar"}
+WITHDRAWN = "retirado de Classroom"
+
+
+@dataclass
+class Counts:
+    """What one merge did, as numbers only (plan D6)."""
+
+    read: int = 0
+    new: int = 0
+    changed: int = 0
+    withdrawn: int = 0
+    unread: int = 0
+
+    def add(self, other: Counts) -> None:
+        """Sum another merge's counts into these."""
+        self.read += other.read
+        self.new += other.new
+        self.changed += other.changed
+        self.withdrawn += other.withdrawn
+        self.unread += other.unread
+
+    def as_dict(self) -> dict[str, int]:
+        """For the run's log line."""
+        return {
+            "read": self.read,
+            "new": self.new,
+            "changed": self.changed,
+            "withdrawn": self.withdrawn,
+            "unread": self.unread,
+        }
+
+
+def role(kind: str, row: dict[str, Any]) -> str:
+    """FR-004 from the page's structure: the student by their own mark, else by the thread's kind.
+
+    A private thread is seen only by the student and the item's teachers; in a class thread, a
+    teacher is someone the page shows as the item's or an announcement's author.
+    """
+    is_student = row.get("is_student")
+    if is_student is None:
+        return UNCLASSIFIED
+    if is_student:
+        return STUDENT
+    if kind == PRIVATE:
+        return TEACHER
+    return TEACHER if row.get("is_author") else CLASSMATE
+
+
+def comment_date(resolver: DateResolver, text: str) -> str | None:
+    """Research R1 D4: the day or instant a shown date stands for, in ISO; None when it says neither.
+
+    «HH:MM» is the read's day at that time, «Ayer» the day before, «D mmm» the latest such day on or
+    before the read's day: a comment is never in the future.
+    """
+    try:
+        found = resolver.resolve(text)
+    except (DateError, ValueError):
+        return None
+    today = resolver.captured_at.astimezone(MADRID).date()
+    day = found.date() if isinstance(found, dt.datetime) else found
+    if day > today:
+        try:
+            found = found.replace(year=found.year - 1)
+        except ValueError:  # 29 Feb of a year that has none
+            return None
+    return found.isoformat()
+
+
+def _holders(capture: dict[str, Any]) -> list[tuple[str, object]]:
+    """Each item and announcement of a class capture with what its `comments` hold, when present."""
+    holders: list[tuple[str, object]] = []
+    for raw in cast("list[dict[str, Any]]", capture.get("items", [])):
+        detail = cast("dict[str, Any] | None", raw.get("detail"))
+        if detail is not None and "comments" in detail:
+            holders.append((str(raw["id"]), detail["comments"]))
+    for raw in cast("list[dict[str, Any]]", capture.get("stream", [])):
+        if "comments" in raw:
+            holders.append((str(raw["id"]), raw["comments"]))
+    return holders
+
+
+class Keeper:
+    """The comments and their authors in one student's state."""
+
+    def __init__(self, state: dict[str, Any]) -> None:
+        """Work on `state` in place."""
+        self._state = state
+
+    @property
+    def comments(self) -> dict[str, Any]:
+        """`state.json` «comments»: Classroom's comment id → its record (plan D4)."""
+        return cast("dict[str, Any]", self._state.setdefault("comments", {}))
+
+    @property
+    def authors(self) -> dict[str, Any]:
+        """`state.json` «comment_authors»: the author's keyed hash → `{label}`."""
+        return cast("dict[str, Any]", self._state.setdefault("comment_authors", {}))
+
+    def label(self, person: str, initials: str) -> str:
+        """The person's label, given once: their initials, numbered from the second who shares them."""
+        known = cast("dict[str, Any] | None", self.authors.get(person))
+        if known is not None:
+            return str(known["label"])
+        base = initials or "?"
+        taken = {str(a["label"]) for a in self.authors.values()}
+        label, number = base, 1
+        while label in taken:
+            number += 1
+            label = f"{base}{number}"
+        self.authors[person] = {"label": label}
+        return label
+
+    def merge(self, capture: dict[str, Any], school_year: str, today: dt.date) -> Counts:
+        """Keep a class capture's comments; withdraw only on a whole thread of a complete capture."""
+        counts = Counts()
+        resolver = DateResolver(school_year, dt.datetime.fromisoformat(str(capture["captured_at"])))
+        complete = bool(capture.get("complete"))
+        class_id = str(capture["class"]["id"])
+        for holder, found in _holders(capture):
+            if not isinstance(found, dict):
+                counts.unread += 1
+                continue
+            threads = cast("dict[str, Any]", found)
+            for kind in KINDS:
+                thread = cast("dict[str, Any] | None", threads.get(kind))
+                if thread is None:
+                    continue
+                shown: set[str] = set()
+                for position, row in enumerate(cast("list[dict[str, Any]]", thread["rows"])):
+                    shown.add(str(row["id"]))
+                    counts.read += 1
+                    self._keep(row, holder, class_id, kind, position, resolver, today, counts)
+                if complete and thread.get("whole"):
+                    counts.withdrawn += self._withdraw(holder, kind, shown, today)
+        return counts
+
+    def _keep(
+        self,
+        row: dict[str, Any],
+        holder: str,
+        class_id: str,
+        kind: str,
+        position: int,
+        resolver: DateResolver,
+        today: dt.date,
+        counts: Counts,
+    ) -> None:
+        cid = str(row["id"])
+        text = str(row["text"])
+        who = role(kind, row)
+        label = None if who == STUDENT else self.label(str(row["person"]), str(row["initials"]))
+        record = cast("dict[str, Any] | None", self.comments.get(cid))
+        if record is None:
+            self.comments[cid] = {
+                "item": holder,
+                "class_id": class_id,
+                "kind": kind,
+                "position": position,
+                "person": str(row["person"]),
+                "role": who,
+                "label": label,
+                "date_text": str(row["date_text"]),
+                "date": comment_date(resolver, str(row["date_text"])),
+                "versions": [{"text": text, "seen": today.isoformat()}],
+                "withdrawn": None,
+                "interpreted": None,
+            }
+            counts.new += 1
+            return
+        record["role"], record["label"] = who, label
+        record["withdrawn"] = None  # shown again
+        versions = cast("list[dict[str, Any]]", record["versions"])
+        if versions[-1]["text"] != text:
+            versions.append({"text": text, "seen": today.isoformat()})
+            record["interpreted"] = None  # only the new text is interpreted again (FR-010)
+            counts.changed += 1
+
+    def _withdraw(self, holder: str, kind: str, shown: set[str], today: dt.date) -> int:
+        withdrawn = 0
+        for cid, record in self.comments.items():
+            if record["item"] == holder and record["kind"] == kind and cid not in shown and not record["withdrawn"]:
+                record["withdrawn"] = today.isoformat()
+                withdrawn += 1
+        return withdrawn
+
+    def holders(self) -> set[str]:
+        """The items and announcements that have a comment kept."""
+        return {str(r["item"]) for r in self.comments.values()}
+
+    def note(self, holder: str) -> str | None:
+        """The comments file of one item or announcement (plan D5), or None when it has none.
+
+        In Spanish, class and private comments apart, oldest first; each with its date, role, label
+        (none for the student) and latest text; a withdrawn one says so.
+        """
+        mine = [(cid, r) for cid, r in self.comments.items() if r["item"] == holder]
+        if not mine:
+            return None
+        lines = ["# Comentarios"]
+        for kind in KINDS:
+            rows = sorted(
+                (r for _, r in mine if r["kind"] == kind),
+                key=lambda r: (str(r["date"] or r["versions"][0]["seen"])[:10], int(r["position"])),
+            )
+            if not rows:
+                continue
+            lines += ["", f"## {_KIND_HEADINGS[kind]}"]
+            for r in rows:
+                who = _ROLE_WORDS[str(r["role"])]
+                if r["label"]:
+                    who += f" {r['label']}"
+                head = f"### {_shown_date(r)} · {who}"
+                if len(r["versions"]) > 1:
+                    head += " · editado"
+                if r["withdrawn"]:
+                    head += f" · {WITHDRAWN}"
+                lines += ["", head, "", str(r["versions"][-1]["text"]).strip() or "(sin texto)"]
+        return "\n".join(lines) + "\n"
+
+
+def _shown_date(record: dict[str, Any]) -> str:
+    """dd/mm/yyyy, with the time when Classroom gave one; else the words it showed."""
+    value = record.get("date")
+    if not value:
+        return str(record["date_text"])
+    if "T" in str(value):
+        moment = dt.datetime.fromisoformat(str(value))
+        return moment.strftime("%d/%m/%Y %H:%M")
+    return dt.date.fromisoformat(str(value)).strftime("%d/%m/%Y")

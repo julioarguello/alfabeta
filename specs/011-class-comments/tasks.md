@@ -44,11 +44,11 @@ Tests come before the code they cover. `[P]` marks tasks that touch different fi
 
 ## Slice 3 — the host keeps them and writes the file
 
-- [ ] T008 [P] SC-003 end-to-end test first:
+- [x] T008 [P] SC-003 end-to-end test first:
   - extract the T001 pages with a fake hasher, then collect, apply and push the backup into a temporary home;
   - no planted name appears in any file;
   - no initials or comment text appear in the log or the printed lines.
-- [ ] T009 [P] Tests for `comments.py`:
+- [x] T009 [P] Tests for `comments.py`:
   - labels are one-to-one, and a shared initial gets `ABC2`;
   - roles follow plan D4;
   - dates follow research D4 («HH:MM», «Ayer», «D mmm» across a new year);
@@ -56,18 +56,19 @@ Tests come before the code they cover. `[P]` marks tasks that touch different fi
   - withdrawal happens only with a whole thread in a complete capture;
   - a comment shown again is no longer withdrawn;
   - `comments: null` changes nothing.
-- [ ] T010 `src/alfabeta/comments.py`: merge a class capture's comments into the state, with labels, roles, dates,
+- [x] T010 `src/alfabeta/comments.py`: merge a class capture's comments into the state, with labels, roles, dates,
   versions and withdrawal.
-- [ ] T011 `capture.py` and `model.py`: carry the raw comments through normalising without changing any existing field.
-- [ ] T012 [P] Placement tests:
+- [x] T011 Not needed in `capture.py`: `comments.py` reads the raw capture itself, so normalising is unchanged;
+  `model.py` gains only `ReplicaRole.COMMENTS`.
+- [x] T012 [P] Placement tests:
   - the comments target for each item shape (a folder, a single file, a note-only material, a note-only announcement,
     an announcement with a folder);
   - every other target is byte-identical with and without comments.
-- [ ] T013 `ReplicaRole.COMMENTS` in `placement.py`, and its note in `replicas.py`:
+- [x] T013 `ReplicaRole.COMMENTS` in `placement.py`, and its note in `replicas.py`:
   - the Spanish layout of plan D5;
   - rewritten only when its bytes change.
-- [ ] T014 The living file of spec 005, and any other reader of a topic folder, skip the comments file. Tested.
-- [ ] T015 Counts in the class events and the run's log line (plan D6). Tested against the FR-007 rule.
+- [x] T014 The living file of spec 005, and any other reader of a topic folder, skip the comments file. Tested.
+- [x] T015 Counts in the class events and the run's log line (plan D6). Tested against the FR-007 rule.
 - [ ] T016 Deploy:
   - the host, then the image, outside 15:00–17:30;
   - the first read's counts are checked against the probe's;

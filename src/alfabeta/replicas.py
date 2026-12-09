@@ -24,6 +24,7 @@ from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any, cast
 
 from alfabeta import capture
+from alfabeta.comments import Counts, Keeper
 from alfabeta.dates import MADRID
 from alfabeta.model import (
     Attachment,
@@ -196,6 +197,12 @@ class Applier:
     unknown_statuses: int = 0
     unreadable: list[str] = field(default_factory=list[str])
     withdrawn: list[str] = field(default_factory=list[str])
+    comment_counts: Counts = field(default_factory=Counts)
+
+    @property
+    def keeper(self) -> Keeper:
+        """The comments kept in this student's state (spec 011)."""
+        return Keeper(self.state)
 
     @property
     def replicas(self) -> dict[str, Any]:
@@ -358,7 +365,11 @@ class Applier:
         """Every file a run places for one item."""
         for record in self._replicas_of(item.id):  # shown again: no longer withdrawn
             record.pop("withdrawn_at", None)
-        targets = [t for t in placer.place(self._as_held(item), topic_title) if t.role in PLACED_ROLES]
+        keeper = self.keeper
+        has_comments = item.id in keeper.holders()
+        targets = [
+            t for t in placer.place(self._as_held(item), topic_title, comments=has_comments) if t.role in PLACED_ROLES
+        ]
         by_id = {a.id: a for a in (*item.attachments, *item.submission)}
         missing: list[Attachment] = []
         for target in targets:
@@ -377,6 +388,10 @@ class Applier:
                 self._note_record(item, target, f"{item.description.strip()}\n")
             elif target.role == ReplicaRole.GRADING and item.grading is not None:
                 self._note_record(item, target, _grading_note(item.grading))
+            elif target.role == ReplicaRole.COMMENTS:
+                note = keeper.note(item.id)
+                if note is not None:
+                    self._note_record(item, target, note)
         if item.grading is None:
             self._drop_note(item, ReplicaRole.GRADING)
         if links or missing:
@@ -404,6 +419,8 @@ class Applier:
                 continue
             placer = placers.setdefault(subject.folder, self._placer(subject))
             self.unknown_statuses += len(normalized.unknown_statuses)
+            # Before its items are placed, so a new comment is in their comments files (spec 011).
+            self.comment_counts.add(self.keeper.merge(raw, self.school_year, self.today))
             for item in sorted(normalized.items, key=lambda i: (i.posted_at, i.id)):
                 self.place_item(placer, item, normalized.topics.get(item.topic_id or ""))
             if normalized.complete:  # an item it could not read is still there
@@ -420,7 +437,8 @@ class Applier:
 
     def _replace(self, placer: Placer, item: Item, topic_title: str | None) -> None:
         """Move the replicas of an item outside the scope to where the decisions in force put them."""
-        for target in placer.place(self._as_held(item, arriving=False), topic_title):
+        comments = item.id in self.keeper.holders()
+        for target in placer.place(self._as_held(item, arriving=False), topic_title, comments=comments):
             if target.role not in PLACED_ROLES:
                 continue
             suffix = target.attachment or f"#{target.role}"
@@ -460,8 +478,8 @@ NOT_SHOWN = "Classroom no la muestra"
 def _grading_note(grading: Grading) -> str:
     """`correccion.md`: the return as Classroom shows it to the student (FR-015a).
 
-    Only the grading's own fields: the comments threads are never read (FR-009), so nothing a
-    classmate or the student wrote can reach this note.
+    Only the grading's own fields: the comment threads go to the item's comments file (spec 011),
+    never here, so nothing a classmate or the student wrote can reach this note.
     """
     returned = grading.returned_at.strftime("%d/%m/%Y") if grading.returned_at else NOT_SHOWN
     lines = [
