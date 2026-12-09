@@ -73,7 +73,7 @@ which its detail page already gives.
 ### D3 — The key
 
 - `alfabeta` creates one random 32-byte key per student the first time a read needs it. It is kept in the login
-  keychain, under spec 004's service, as `comments-key-<student>`.
+  keychain, under the school password's service (`alfabeta.classroom`), as `comments-key-<student>`.
 - The container request carries it on stdin like the password, and `CLASS_JS` passes it to `captureClass`.
 - The skill passes none, so a read done through the skill keeps comments unread.
 - The key is not backed up to Drive with the records. If it is lost, the same people get new labels. Old files keep
