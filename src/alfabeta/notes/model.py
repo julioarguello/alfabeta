@@ -13,7 +13,7 @@ from enum import StrEnum
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Protocol
 
-from alfabeta.placement import COMMENTS_FILE, COMMENTS_SUFFIX, SUBMISSION_FOLDER
+from alfabeta.placement import COMMENTS_SUFFIX, SUBMISSION_FOLDER
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -32,6 +32,8 @@ _SUBMISSION_FOLDERS = frozenset({SUBMISSION_FOLDER, "entrega"})
 _PREVIOUS_VERSION = re.compile(r" \(anterior \d{4}-\d{2}-\d{2}\)(\.[^.]+)?$")
 # An announcement note spec 001 writes in `No topic`.
 _ANNOUNCEMENT = re.compile(r"^\d{8} - aviso - ")
+_COMMENTS_IN_FOLDER = re.compile(r"^comentarios(?: \(\d+\))?\.md$")
+_COMMENTS_BESIDE = re.compile(re.escape(COMMENTS_SUFFIX) + r"(?: \(\d+\))?$")
 # How spec 001 names a Classroom item: its posting date, then its title (constitution, Storage).
 _POSTED = re.compile(r"^(\d{8}) - (.+)$")
 # A link of `enlaces.md`, `[title](address)` (spec 001 FR-017).
@@ -271,9 +273,15 @@ def is_announcement(name: str) -> bool:
 
 
 def is_comments(name: str) -> bool:
-    """Whether a file is an item's comments file (spec 011 plan D5), never a notebook source (FR-006)."""
-    last = PurePosixPath(name).name
-    return last == COMMENTS_FILE or PurePosixPath(last).stem.endswith(COMMENTS_SUFFIX)
+    """Whether a file is an item's comments file (spec 011 plan D5), never a notebook source (FR-006).
+
+    Only the shapes placement writes: `comentarios.md` (numbered past a teacher's file of that name)
+    directly in an item's folder, or a `.md` whose stem ends in « - comentarios» beside the item.
+    """
+    path = PurePosixPath(name)
+    if len(path.parts) != 1 or path.suffix != ".md":
+        return False
+    return bool(_COMMENTS_IN_FOLDER.match(path.name) or _COMMENTS_BESIDE.search(path.stem))
 
 
 def is_part(name: str) -> bool:

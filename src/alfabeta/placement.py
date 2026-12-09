@@ -234,11 +234,16 @@ class Placer:
     def _comments(self, item: Item, targets: list[Target]) -> Target:
         folder = self._item_folders.get(item.id)
         if folder is not None:
-            return Target(ReplicaRole.COMMENTS, "", f"{folder}/{COMMENTS_FILE}")
+            # Numbered past a teacher's own file of that name, as an attachment would be.
+            return Target(
+                ReplicaRole.COMMENTS, "", f"{folder}/{self._unique(folder, COMMENTS_FILE, item.id + '#comments')}"
+            )
         own = PurePosixPath(targets[0].path)  # a note or a single file, directly in classroom/
         where = str(own.parent)
-        name = fit(f"{own.stem}{COMMENTS_SUFFIX}", MAX_NAME_BYTES - len(".md")) + ".md"
-        return Target(ReplicaRole.COMMENTS, "", f"{where}/{self._unique(where, name, item.id)}")
+        # The stem is cut, never the suffix: a cut suffix would give the note's own name (#312 review).
+        tail = f"{COMMENTS_SUFFIX}.md"
+        name = fit(own.stem, MAX_NAME_BYTES - len(tail.encode()) - len(b" (99)")) + tail
+        return Target(ReplicaRole.COMMENTS, "", f"{where}/{self._unique(where, name, item.id + '#comments')}")
 
     def _place(self, item: Item, teacher_title: str | None) -> list[Target]:
         topic = self.topic_folder(self.topic_name(item, teacher_title), item.posted_at)

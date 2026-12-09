@@ -294,3 +294,7 @@ def test_a_comments_file_is_never_part_of_a_living_file():
     assert is_comments("comentarios.md") and not is_part("comentarios.md")
     assert is_comments("20261014 - Ficha - comentarios.md") and not is_part("20261014 - Ficha - comentarios.md")
     assert is_part("20261014 - Ficha.pdf") and not is_comments("comentarios de clase.pdf")
+    assert is_comments("comentarios (2).md") and is_comments("20261014 - Ficha - comentarios (2).md")
+    # A teacher's own file is never taken for one: another extension, or deeper than the item.
+    assert not is_comments("Rúbrica - comentarios.pdf") and is_part("Rúbrica - comentarios.pdf")
+    assert not is_comments("anexos/comentarios.md")

@@ -412,6 +412,8 @@ def _summary(
     seen = applier.comment_counts
     if seen.new or seen.changed or seen.withdrawn:
         lines.append(f"comments: {seen.new} new, {seen.changed} changed, {seen.withdrawn} withdrawn")
+    if seen.unfiled:
+        lines.append(f"comments kept with no item to file them beside: {seen.unfiled}")
     lines += [f"class not applied: {reason}" for reason in stopped.values()]
     return lines
 

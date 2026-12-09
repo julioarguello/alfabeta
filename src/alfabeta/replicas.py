@@ -419,13 +419,18 @@ class Applier:
                 continue
             placer = placers.setdefault(subject.folder, self._placer(subject))
             self.unknown_statuses += len(normalized.unknown_statuses)
-            # Before its items are placed, so a new comment is in their comments files (spec 011).
-            self.comment_counts.add(self.keeper.merge(raw, self.school_year, self.today))
+            # Before its items are placed, so a new comment is in their comments files (spec 011). A
+            # comments block that cannot be read never stops the class or the run (FR-029).
+            try:
+                self.comment_counts.add(self.keeper.merge(raw, self.school_year, self.today))
+            except (KeyError, TypeError, ValueError):
+                self.comment_counts.unread += 1
             for item in sorted(normalized.items, key=lambda i: (i.posted_at, i.id)):
                 self.place_item(placer, item, normalized.topics.get(item.topic_id or ""))
             if normalized.complete:  # an item it could not read is still there
                 self._withdraw(class_id, {i.id for i in normalized.items} | set(normalized.unreadable))
             applied.append(class_id)
+        self.comment_counts.unfiled = self.keeper.unfiled(set(self.items))
         for raw in sorted(self.items.values(), key=lambda r: (r["posted_at"], r["id"])):
             if raw["class_id"] in applied or raw["class_id"] not in links:
                 continue

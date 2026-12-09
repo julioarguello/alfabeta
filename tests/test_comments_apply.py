@@ -92,10 +92,10 @@ def test_comments_land_beside_their_item_and_announcement_and_nothing_else_moves
     assert note == (
         "# Comentarios\n"
         "\n## Comentarios de la clase\n"
-        f"\n### 21/10/2026 · compañero CFU\n\n{TEXTS[2]}\n"
+        f"\n### 21/10/2026 · compañero CFU\n\n> {TEXTS[2]}\n"
         "\n## Comentarios privados\n"
-        f"\n### 20/10/2026 · profesor PIN\n\n{TEXTS[0]}\n"
-        f"\n### 26/10/2026 · alumno\n\n{TEXTS[1]}\n"
+        f"\n### 20/10/2026 · profesor PIN\n\n> {TEXTS[0]}\n"
+        f"\n### 26/10/2026 · alumno\n\n> {TEXTS[1]}\n"
     )
     [aside] = [f for f in files if f.startswith(NO_TOPIC) and f.endswith(" - comentarios.md")]
     assert "Gracias, inventado." in (box.base / aside).read_text()
@@ -108,7 +108,15 @@ def test_comments_land_beside_their_item_and_announcement_and_nothing_else_moves
 def test_no_text_initials_or_hash_reaches_the_log_or_the_printed_lines(box: Box):
     result, summary = _run(box)
     line = json.loads((box.data / "log.jsonl").read_text().splitlines()[-1])
-    assert line["comments"] == {"read": 4, "new": 4, "changed": 0, "withdrawn": 0, "unread": 0}
+    assert line["comments"] == {
+        "read": 4,
+        "new": 4,
+        "changed": 0,
+        "withdrawn": 0,
+        "unread": 0,
+        "damaged_names": 0,
+        "unfiled": 0,
+    }
     printed = json.dumps(result, ensure_ascii=False) + summary + (box.data / "log.jsonl").read_text()
     for secret in (*TEXTS, "PIN", "CFU", "AEP", *PERSON.values()):
         assert secret not in printed, secret

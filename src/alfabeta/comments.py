@@ -41,6 +41,8 @@ class Counts:
     changed: int = 0
     withdrawn: int = 0
     unread: int = 0
+    damaged_names: int = 0
+    unfiled: int = 0
 
     def add(self, other: Counts) -> None:
         """Sum another merge's counts into these."""
@@ -49,6 +51,8 @@ class Counts:
         self.changed += other.changed
         self.withdrawn += other.withdrawn
         self.unread += other.unread
+        self.damaged_names += other.damaged_names
+        self.unfiled += other.unfiled
 
     def as_dict(self) -> dict[str, int]:
         """For the run's log line."""
@@ -58,6 +62,8 @@ class Counts:
             "changed": self.changed,
             "withdrawn": self.withdrawn,
             "unread": self.unread,
+            "damaged_names": self.damaged_names,
+            "unfiled": self.unfiled,
         }
 
 
@@ -130,15 +136,15 @@ class Keeper:
     def label(self, person: str, initials: str) -> str:
         """The person's label, given once: their initials, numbered from the second who shares them."""
         known = cast("dict[str, Any] | None", self.authors.get(person))
-        if known is not None:
+        if known is not None and "label" in known:
             return str(known["label"])
         base = initials or "?"
-        taken = {str(a["label"]) for a in self.authors.values()}
+        taken = {str(a["label"]) for a in self.authors.values() if "label" in a}
         label, number = base, 1
         while label in taken:
             number += 1
             label = f"{base}{number}"
-        self.authors[person] = {"label": label}
+        self.authors[person] = (known or {}) | {"label": label}
         return label
 
     def merge(self, capture: dict[str, Any], school_year: str, today: dt.date) -> Counts:
@@ -147,13 +153,16 @@ class Keeper:
         resolver = DateResolver(school_year, dt.datetime.fromisoformat(str(capture["captured_at"])))
         complete = bool(capture.get("complete"))
         class_id = str(capture["class"]["id"])
+        damaged = capture.get("damaged_names", 0)
+        counts.damaged_names = damaged if isinstance(damaged, int) else 0
         for holder, found in _holders(capture):
-            if not isinstance(found, dict):
+            # A holder whose threads are not the contract's shape is unread; the others go on (FR-029).
+            threads = _checked(found)
+            if threads is None:
                 counts.unread += 1
                 continue
-            threads = cast("dict[str, Any]", found)
             for kind in KINDS:
-                thread = cast("dict[str, Any] | None", threads.get(kind))
+                thread = threads.get(kind)
                 if thread is None:
                     continue
                 shown: set[str] = set()
@@ -161,7 +170,7 @@ class Keeper:
                     shown.add(str(row["id"]))
                     counts.read += 1
                     self._keep(row, holder, class_id, kind, position, resolver, today, counts)
-                if complete and thread.get("whole"):
+                if complete and thread["whole"] is True:
                     counts.withdrawn += self._withdraw(holder, kind, shown, today)
         return counts
 
@@ -178,8 +187,16 @@ class Keeper:
     ) -> None:
         cid = str(row["id"])
         text = str(row["text"])
+        person = str(row["person"])
         who = role(kind, row)
-        label = None if who == STUDENT else self.label(str(row["person"]), str(row["initials"]))
+        # Once seen as the student, a person is the student: never initials, even on a read whose
+        # flags disagree (FR-001a: «el alumno», with no initials).
+        known = cast("dict[str, Any]", self.authors.get(person) or {})
+        if who == STUDENT:
+            self.authors[person] = known | {"student": True}
+        elif who == UNCLASSIFIED and known.get("student"):
+            who = STUDENT
+        label = None if who == STUDENT else self.label(person, str(row["initials"]))
         record = cast("dict[str, Any] | None", self.comments.get(cid))
         if record is None:
             self.comments[cid] = {
@@ -187,7 +204,7 @@ class Keeper:
                 "class_id": class_id,
                 "kind": kind,
                 "position": position,
-                "person": str(row["person"]),
+                "person": person,
                 "role": who,
                 "label": label,
                 "date_text": str(row["date_text"]),
@@ -218,6 +235,10 @@ class Keeper:
         """The items and announcements that have a comment kept."""
         return {str(r["item"]) for r in self.comments.values()}
 
+    def unfiled(self, placed: set[str]) -> int:
+        """Comments kept whose item or announcement was never placed (unreadable): no file holds them."""
+        return sum(1 for r in self.comments.values() if str(r["item"]) not in placed)
+
     def note(self, holder: str) -> str | None:
         """The comments file of one item or announcement (plan D5), or None when it has none.
 
@@ -245,8 +266,32 @@ class Keeper:
                     head += " · editado"
                 if r["withdrawn"]:
                     head += f" · {WITHDRAWN}"
-                lines += ["", head, "", str(r["versions"][-1]["text"]).strip() or "(sin texto)"]
+                # Quoted, so a comment's own lines can never read as another comment's heading.
+                text = str(r["versions"][-1]["text"]).strip() or "(sin texto)"
+                lines += ["", head, "", *(f"> {line}".rstrip() for line in text.splitlines())]
         return "\n".join(lines) + "\n"
+
+
+def _checked(found: object) -> dict[str, dict[str, Any]] | None:
+    """A holder's threads when they have the contract's shape, else None (not read)."""
+    if not isinstance(found, dict):
+        return None
+    threads: dict[str, dict[str, Any]] = {}
+    for kind, thread in cast("dict[str, object]", found).items():
+        if kind not in KINDS or not isinstance(thread, dict):
+            return None
+        raw = cast("dict[str, Any]", thread)
+        rows = raw.get("rows")
+        if not isinstance(rows, list) or not isinstance(raw.get("whole"), bool):
+            return None
+        for row in cast("list[object]", rows):
+            if not isinstance(row, dict) or not all(
+                isinstance(cast("dict[str, object]", row).get(k), str)
+                for k in ("id", "initials", "person", "date_text", "text")
+            ):
+                return None
+        threads[kind] = raw
+    return threads
 
 
 def _shown_date(record: dict[str, Any]) -> str:

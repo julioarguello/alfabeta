@@ -349,3 +349,22 @@ def test_the_comments_file_goes_in_the_item_s_folder_or_beside_its_note_or_file(
     assert comments.path.endswith("/20261014 - aviso - Traed la bata - comentarios.md")
     boxed = item(ItemType.ANNOUNCEMENT, ident="synth-n2", description="Horario", attachments=(file("Horario.pdf"),))
     assert notes.place(boxed, comments=True)[-1].path.endswith("/20261014 - aviso - Horario/comentarios.md")
+
+
+def test_a_long_title_cuts_the_stem_never_the_comments_suffix():
+    """The #312 review: a cut suffix gave the note's own name, so the comments overwrote it."""
+    long = "Unidad inventada con un título larguísimo " * 8
+    targets = Placer("2026-2027", NO_BOOK).place(item(title=long, description="Leed"), "T", comments=True)
+    note, comments = targets
+    assert note.path != comments.path
+    name = comments.path.rsplit("/", 1)[1]
+    assert name.endswith(" - comentarios.md") and len(name.encode()) <= 255
+
+
+def test_a_teacher_file_named_comentarios_md_keeps_its_name():
+    teacher = file("comentarios.md", "synth-f9")
+    targets = Placer("2026-2027", NO_BOOK).place(
+        item(attachments=(teacher, link()), description="Leed"), "T", comments=True
+    )
+    names = [t.path.rsplit("/", 1)[1] for t in targets]
+    assert names.count("comentarios.md") == 1 and names[-1] == "comentarios (2).md"
