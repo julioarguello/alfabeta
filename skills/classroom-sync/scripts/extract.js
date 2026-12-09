@@ -8,6 +8,9 @@
 // the topic's first 10 and changes nothing (#288). It scrolls one page only: the stream, to its
 // bottom, until two scrolls in a row bring no older post (#293).
 // It returns the texts exactly as shown; Python interprets them (dates, statuses, categories).
+// Comments (spec 011, research R1, plan D1–D2): the rows of an item's threads and of an announcement's
+// are read as shown, and every author's name is turned into initials and a keyed hash before the
+// capture leaves the page; no name, and no aria-label, is ever returned. With no key they are not read.
 //
 // Two layers: pure readers (a document in, contract-shaped data out) and a driver whose page
 // loader, clock and download are injected, so the tests run it on synthetic pages.
@@ -57,6 +60,16 @@
   // A stream post's class comments sit in this block inside the post (the anonymized stream page,
   // 2026-10-25): a link a classmate leaves there is not the announcement's attachment (FR-009).
   const STREAM_COMMENTS = ".s2g3Xd";
+  // A thread's heading states how many comments it holds (research R1, 2026-12-04); the page draws
+  // an item's threads twice, so rows are told apart by their comment id. Class names are Google's own:
+  // the row, its date and its text (research R1); the author is its `a[role=group]`.
+  const THREAD_HEADING = /^(?:(\d+) comentarios? (privados?|de (?:la )?clase)|Ningún comentario (privado|de (?:la )?clase))$/;
+  const COMMENT_ROW = "div.G0rp";
+  const COMMENT_DATE = "span.FGKRlc";
+  const COMMENT_TEXT = "div.IMeGIf";
+  // The Google bar's account link: «Cuenta de Google: <name>\n(<address>)».
+  const ACCOUNT_LABEL = /^Cuenta de Google:\s*([^(]*?)\s*\(/s;
+  const ANNOUNCEMENT_AUTHOR = /^Publicado por (.+)$/;
 
   const clean = (text) => (text || "").replace(/\s+/g, " ").trim();
 
@@ -197,7 +210,8 @@
     return heading ? heading.closest("aside") || heading.parentElement.parentElement : null;
   }
 
-  // Everything of the detail before the comments; the comments are never read (FR-009).
+  // Everything of the detail before the comments: the item's own text stops there (spec 001 FR-009);
+  // the comments are read apart, by `readThreads` (spec 011).
   function beforeComments(main) {
     const out = [];
     for (const t of texts(main)) {
@@ -301,6 +315,105 @@
       });
   }
 
+  // The threads under `scope`, as shown: each kind's heading count and its rows, in page order, once
+  // each. The name is here, in memory; `sealThreads` replaces it before anything is returned.
+  // `unreadable` counts rows with no heading above them or without their id, author, date or text:
+  // Google renamed something, and a thread read in part is never taken for the whole (FR-002).
+  function readThreads(scope) {
+    const threads = {};
+    let unreadable = 0;
+    let kind = null;
+    const walker = scope.ownerDocument.createTreeWalker(scope, 1);
+    for (let el = walker.currentNode; el; el = walker.nextNode()) {
+      if (el.nodeType !== 1) continue;
+      if (/^H[23]$/.test(el.nodeName)) {
+        const m = THREAD_HEADING.exec(clean(el.textContent));
+        if (m) {
+          kind = /privad/.test(m[2] || m[3]) ? "private" : "class";
+          const count = m[1] === undefined ? 0 : Number(m[1]);
+          const thread = threads[kind] || (threads[kind] = { count, rows: [], ids: new Set() });
+          if (thread.count !== count) thread.count = null; // two headings that disagree: never whole
+        }
+        continue;
+      }
+      if (el.matches(COMMENT_ROW)) {
+        const menu = el.querySelector("[data-comment-id]");
+        const id = menu && menu.getAttribute("data-comment-id");
+        const author = el.querySelector("a[role=group]");
+        const date = el.querySelector(COMMENT_DATE);
+        const text = el.querySelector(COMMENT_TEXT);
+        if (!kind || !id || !author || !clean(author.textContent) || !date || !text) {
+          unreadable += 1;
+          continue;
+        }
+        const thread = threads[kind];
+        if (thread.ids.has(id)) continue;
+        thread.ids.add(id);
+        thread.rows.push({
+          id,
+          name: clean(author && author.textContent),
+          date_text: clean(date && date.textContent).replace(/^•\s*/, ""),
+          text: text ? blockText(text) : "",
+          can_delete: [...el.querySelectorAll("[role=menuitem]")].some((e) => clean(e.textContent) === "Eliminar"),
+        });
+      }
+    }
+    for (const thread of Object.values(threads)) delete thread.ids;
+    return { threads, unreadable };
+  }
+
+  // The signed-in account's name, from the Google bar.
+  function accountName(doc) {
+    for (const e of doc.querySelectorAll("[aria-label]")) {
+      const m = ACCOUNT_LABEL.exec(e.getAttribute("aria-label"));
+      if (m) return clean(m[1]);
+    }
+    return null;
+  }
+
+  // The author an item's header shows: the first of the date's line, «<name> • <date>».
+  function itemAuthor(doc) {
+    const main = detailRoot(doc);
+    const posted = beforeComments(main).find((t) => POSTED.test(t.text));
+    const dateEl = posted && posted.node.parentElement;
+    const first = dateEl && dateEl.parentElement && dateEl.parentElement.firstElementChild;
+    return first && first !== dateEl ? clean(first.textContent) : null;
+  }
+
+  function announcementAuthor(post) {
+    const m = ANNOUNCEMENT_AUTHOR.exec(clean(post.querySelector("h2") && post.querySelector("h2").textContent));
+    return m ? m[1] : null;
+  }
+
+  function initials(name) {
+    return name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").split(/\s+/).filter(Boolean)
+      .map((w) => [...w][0].toUpperCase()).join(""); // by code point: never half of a surrogate pair
+  }
+
+  // The threads with every name replaced (plan D1): initials, `person` (the keyed hash), and the two
+  // flags the host's role rule needs. `damaged` collects names holding U+FFFD; only their count leaves.
+  async function sealThreads(threads, { account, authors, key, hash, damaged }) {
+    const out = {};
+    for (const [kind, thread] of Object.entries(threads)) {
+      const rows = [];
+      for (const row of thread.rows) {
+        if (row.name.includes("\uFFFD")) damaged.add(row.name);
+        const own = account !== null && row.name === account;
+        rows.push({
+          id: row.id,
+          initials: initials(row.name),
+          person: await hash(key, row.name.normalize("NFC")),
+          is_student: row.can_delete === own ? own : null,
+          is_author: authors.has(row.name),
+          date_text: row.date_text,
+          text: row.text,
+        });
+      }
+      out[kind] = { count: thread.count, whole: thread.count === rows.length, rows };
+    }
+    return out;
+  }
+
   function base64(text) {
     return (typeof btoa === "function" ? btoa(text) : Buffer.from(text).toString("base64")).replace(/=+$/, "");
   }
@@ -328,7 +441,26 @@
     constructor() { super("session_expired"); this.name = "SessionExpired"; }
   }
 
-  async function captureClass({ run, classId, title, account, load, sleep, now, random }) {
+  async function captureClass({ run, classId, title, account, load, sleep, now, random, commentKey = null, hash = null }) {
+    const reading = commentKey && hash ? { key: commentKey, hash, damaged: new Set() } : null;
+    // With no key the capture has no `comments` at all, as before spec 011; with one, a thread that
+    // cannot be read is `null`, not read, and the item keeps everything else (plan D1).
+    // Everything is read from the page before the first await: the loader removes its frame then.
+    const raw = (scope, doc) => {
+      try {
+        return { read: readThreads(scope), account: accountName(doc) };
+      } catch (_) {
+        return null;
+      }
+    };
+    const comments = async (got, authors) => {
+      try {
+        if (!got || got.read.unreadable) return null;
+        return await sealThreads(got.read.threads, { ...reading, account: got.account, authors });
+      } catch (_) {
+        return null;
+      }
+    };
     let last = null;
     const visit = async (path) => {
       if (last !== null) {
@@ -378,7 +510,11 @@
       if (reason) return stop(run, now, reason, classId);
       const id = page.path.split("/")[6]; // /u/<n>/c/<class>/<a|m|mc>/<item>/details
       if (!id) { complete = false; continue; }
-      items.push({ id, topic: row.topic, type: row.type, title: row.title, listing_date_text: row.listing_date_text, detail: readDetail(page.doc) });
+      const detail = readDetail(page.doc);
+      let author = null;
+      try { author = itemAuthor(page.doc); } catch (_) { author = null; }
+      if (reading) detail.comments = await comments(raw(page.doc.body, page.doc), new Set(author ? [author] : []));
+      items.push({ id, topic: row.topic, type: row.type, title: row.title, listing_date_text: row.listing_date_text, detail });
     }
     let streamPage = null;
     try {
@@ -391,10 +527,23 @@
       reason = detectStop(streamPage.doc, "stream");
       if (reason) return stop(run, now, reason, classId);
     }
-    return {
+    const stream = streamPage ? readStream(streamPage.doc) : [];
+    if (streamPage && reading) {
+      let posts = new Map();
+      let authors = new Set();
+      try {
+        posts = new Map([...streamPage.doc.querySelectorAll("[data-stream-item-id]")].map((p) => [p.getAttribute("data-stream-item-id"), p]).reverse());
+        authors = new Set([...posts.values()].map(announcementAuthor).filter(Boolean));
+      } catch (_) { /* every post's comments stay unread */ }
+      const got = stream.map((post) => (posts.has(post.id) ? raw(posts.get(post.id), streamPage.doc) : null));
+      for (const [i, post] of stream.entries()) post.comments = await comments(got[i], authors);
+    }
+    const capture = {
       version: VERSION, type: "class", run, captured_at: now().toISOString(), complete,
-      class: { id: classId, title: title || "" }, topics: listing.topics, items, stream: streamPage ? readStream(streamPage.doc) : [],
+      class: { id: classId, title: title || "" }, topics: listing.topics, items, stream,
     };
+    if (reading) capture.damaged_names = reading.damaged.size;
+    return capture;
   }
 
   // When a page is ready to read: its rows, its title and date, or its posts. The iframe's own `load`
@@ -427,14 +576,21 @@
   // What a page shows, as the capture reads it: a page is read once this has held still. On
   // 2026-11-10 two classes were read while their item pages were still painting — two items without
   // their attachments, two without their points and status — and the pages were taken as ready.
-  function pageReading(path, doc) {
+  // With `comments` (a keyed read), what the threads show counts too, so a page is not taken while its
+  // comments still paint; without, the reading is the one it was before spec 011.
+  function pageReading(path, doc, comments = false) {
+    let reading;
     try {
-      if (/\/details$/.test(path)) return JSON.stringify(readDetail(doc));
-      if (/\/w\/[^/]+\/t\/all$/.test(path)) return JSON.stringify(readClasswork(doc));
-      return JSON.stringify(readStream(doc));
+      if (/\/details$/.test(path)) reading = JSON.stringify(readDetail(doc));
+      else if (/\/w\/[^/]+\/t\/all$/.test(path)) return JSON.stringify(readClasswork(doc));
+      else reading = JSON.stringify(readStream(doc));
     } catch (_) {
       return null;
     }
+    if (!comments) return reading;
+    let threads;
+    try { threads = JSON.stringify(readThreads(doc.body)); } catch (_) { threads = "unreadable"; }
+    return reading + threads;
   }
 
   // Whether a button is on the page and shown: not hidden, nor inside anything hidden.
@@ -480,7 +636,7 @@
   // within `streamWaitMs` settle and it is scrolled again; `streamQuiet` scrolls in a row that bring
   // nothing are its end, so one slow or lost load is not taken for it (#293). More than `maxScrolls`
   // is a failed load (`stream_endless`), never tried again: the stream left out, the capture incomplete.
-  function iframeLoader(win, { timeoutMs = 40000, attempts = 2, settleMs = 1500, settleCapMs = 10000, pollMs = 300, moreTimeoutMs = 20000, maxPresses = 30, streamWaitMs = 6000, streamQuiet = 2, maxScrolls = 100 } = {}) {
+  function iframeLoader(win, { timeoutMs = 40000, attempts = 2, settleMs = 1500, settleCapMs = 10000, pollMs = 300, moreTimeoutMs = 20000, maxPresses = 30, streamWaitMs = 6000, streamQuiet = 2, maxScrolls = 100, comments = false } = {}) {
     const classwork = (path) => /\/w\/[^/]+\/t\/all$/.test(path);
     const stream = (path) => /^\/u\/\d+\/c\/[^/]+$/.test(path);
     const once = (path) => new Promise((resolve, reject) => {
@@ -518,7 +674,7 @@
           stop(new SessionExpired()); return;
         }
         if (doc.body && doc.location.href !== "about:blank" && pageReady(path, doc)) {
-          const current = pageReading(path, doc);
+          const current = pageReading(path, doc, comments);
           if (waiting) {
             // Only a change in what the page reads is an answer: a button hidden or drawn again
             // while its rows are on their way is not, or the old rows would be taken for the whole.
@@ -599,6 +755,7 @@
 
   root.alfabetaExtract = {
     VERSION, MIN_WAIT_MS, detectStop, readClasses, readClasswork, readDetail, readStream, attachmentOf,
+    readThreads, accountName, itemAuthor, initials, pageReading,
     captureClasses, captureClass, iframeLoader, pageReady, shownMore, MORE_BUTTON, SessionExpired, fileName, save, base64,
   };
 })(typeof globalThis !== "undefined" ? globalThis : this);

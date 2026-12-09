@@ -1138,3 +1138,44 @@ def test_a_page_that_dies_after_the_sign_in_is_browser_crashed_not_session_expir
     assert {"event": "signin", "result": "signed_in"} in events
     # The dead load is `unreachable`, which this step calls `session_expired`: neither names the stop.
     assert end["outcome"] == "stopped" and end["reason"] == "browser_crashed" and end["step"] == "home", end
+
+
+def test_comments_are_read_with_their_names_hashed_in_the_page(tmp_path: Path) -> None:
+    """Spec 011 plan D1: with the key, Chromium's own HMAC replaces every name; none leaves the page."""
+    import hashlib
+    import hmac
+
+    from tests.fake_classroom import COMMENT_STUDENT, COMMENT_TEACHER
+
+    end, events, _ = _read(
+        "comments", tmp_path, {**SIGN_IN, "comment_key": "clave-inventada"}, only=frozenset({"synth-71"})
+    )
+    assert end["outcome"] == "ok", end
+    [path] = [p for p in (tmp_path / "out").glob("*.json") if json.loads(p.read_text())["type"] == "class"]
+    text = path.read_text()
+    data = json.loads(text)
+    jsonschema.validate(data, SCHEMA)
+    threads = [i["detail"]["comments"] for i in data["items"] if i["type"] == "assignment"]
+    assert threads and all(t["private"]["whole"] for t in threads)
+    rows = threads[0]["private"]["rows"]
+    expected = hmac.new(b"clave-inventada", COMMENT_STUDENT.encode(), hashlib.sha256).hexdigest()
+    assert [(r["initials"], r["is_student"], r["is_author"]) for r in rows] == [
+        ("PI", False, True),
+        ("AIP", True, False),
+    ]
+    assert rows[1]["person"] == expected
+    seen = text + json.dumps(events, ensure_ascii=False) + json.dumps(end, ensure_ascii=False)
+    for leak in (COMMENT_STUDENT, COMMENT_TEACHER, "clave-inventada", "alumno@example.org"):
+        assert leak not in seen, leak
+    [event] = [e for e in events if e["event"] == "class"]
+    assert event["comments"] == 2 * len(threads) and event["damaged_names"] == 0
+
+
+def test_without_a_key_no_comment_is_read(tmp_path: Path) -> None:
+    end, events, _ = _read("comments", tmp_path, SIGN_IN, only=frozenset({"synth-71"}))
+    assert end["outcome"] == "ok", end
+    for path in (tmp_path / "out").glob("*.json"):
+        data = json.loads(path.read_text())
+        assert "damaged_names" not in data
+        assert all("comments" not in (i.get("detail") or {}) for i in data.get("items", []))
+    assert all("comments" not in e for e in events if e["event"] == "class")

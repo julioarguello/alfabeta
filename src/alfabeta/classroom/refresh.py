@@ -49,6 +49,7 @@ from typing import TYPE_CHECKING, Any, Protocol, cast
 
 from alfabeta import state
 from alfabeta.classroom import awake, watchdog
+from alfabeta.classroom.comment_key import comment_key
 from alfabeta.classroom.container import ContainerError
 from alfabeta.classroom.password import PasswordStore
 from alfabeta.downloads import inbox_path
@@ -366,7 +367,7 @@ def _locked(
             | {"seconds": logged.get("seconds")}
             | {
                 k: logged[k]
-                for k in ("refused_hosts", "attachments_pass", "step", "memory", "retried", "backup")
+                for k in ("refused_hosts", "attachments_pass", "step", "memory", "retried", "backup", "comments_key")
                 if k in logged
             }
             | {"mac": mac | {"slept_s": round(run_meter.slept())}}
@@ -454,11 +455,22 @@ def _read(
     except KeychainError:
         # The keychain did not answer (locked, or refused under launchd): the read cannot sign in.
         return _stop(cfg, deps, str(StopReason.NO_PASSWORD))
+    # Spec 011 plan D3: with no key the read reads no comment and everything else as before. Read
+    # before the sleep check below, which covers the keychain's time; a malformed item is no key.
+    key: str | None = None
+    try:
+        key, made = comment_key(deps.store, cfg.student)
+        logged["comments_key"] = "new" if made else "kept"
+    except (KeychainError, ValueError):
+        logged["comments_key"] = "unavailable"
     if since_gate.slept() >= SLEPT_SECONDS:  # the keychain can take its time under launchd
         _say(deps, f"{FAIL} the Mac slept before the sign-in")
         return _stop(cfg, deps, str(StopReason.MAC_ASLEEP))
     request: dict[str, Any] = {"run": run, "account": cfg.account, "password": password, "signin": signin}
     del password
+    if key is not None:
+        request["comment_key"] = key
+    del key
     events: list[dict[str, Any]] = []
     profile = cfg.data_dir / "classroom-profile"
     logged["first_pass"] = events  # the sign-in's result and any redirect, by host and path (no query)
