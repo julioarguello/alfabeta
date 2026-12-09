@@ -6,6 +6,8 @@
 
 **Status**: Draft
 
+**Amended**: 2026-12-09 — FR-001a's hash key lives in the keychain, not the data folder ([plan.md](plan.md) D3)
+
 **Input**: Operator's requests (translated from Spanish), julioarguello/alfabeta#312:
 
 - 2026-11-30: "I am not sure it is taking the comments into account, the public ones and the private ones. I think
@@ -148,8 +150,9 @@ initials.
   page shows, upper case, accents dropped («<first name> <surname> <surname>» → three letters). The relation MUST be
   one-to-one within the student's subjects: the same person always gets the same label, and two people whose initials
   match get a number after the second's (`ABC`, `ABC2`, invented), kept in the student's state. A person is told apart by
-  Classroom's own id for them when the page carries one, else by a keyed hash of the shown name whose key lives only in
-  the student's data folder (research R1 decides). The name is read in memory, in the read, and never written: not to
+  Classroom's own id for them when the page carries one, else by a keyed hash of the shown name, computed inside the
+  page, whose key lives only in the Mac's keychain, one per student (research R1 D2: the page carries no author id;
+  plan D3, amended 2026-12-09: in the keychain the key never reaches the data home's backup in Drive). The name is read in memory, in the read, and never written: not to
   the capture, the state, the log or Drive. The student is «el alumno», with no initials.
 - **FR-002**: Nothing MUST be written or pressed in Classroom to read them. If the probe finds comments collapsed behind
   a button, pressing it is the operator's decision, recorded here before it is built; until then the read takes what is
