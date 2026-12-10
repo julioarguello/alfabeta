@@ -298,3 +298,15 @@ def test_a_comments_file_is_never_part_of_a_living_file():
     # A teacher's own file is never taken for one: another extension, or deeper than the item.
     assert not is_comments("Rúbrica - comentarios.pdf") and is_part("Rúbrica - comentarios.pdf")
     assert not is_comments("anexos/comentarios.md")
+
+
+def test_the_clarifications_are_part_of_a_living_file():
+    """Spec 011 plan D12: the file in an item's folder is a part of it; one beside an item is an entry of its own."""
+    from alfabeta.notes.model import is_announcement, is_clarifications, is_comments, is_part, posted_title
+
+    beside = "20261014 - Ficha - aclaraciones de los comentarios.md"
+    for name in ("aclaraciones de los comentarios.md", beside):
+        assert is_part(name) and not is_comments(name) and not is_announcement(name)
+    assert posted_title(beside, folder=False) == (dt.date(2026, 10, 14), "Ficha - aclaraciones de los comentarios")
+    assert is_clarifications("aclaraciones de los comentarios (2).md") and is_clarifications(beside)
+    assert not is_clarifications("aclaraciones.md") and not is_clarifications("comentarios.md")

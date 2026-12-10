@@ -7,7 +7,8 @@
 **Status**: Draft
 
 **Amended**: 2026-12-09 — FR-001a's hash key lives in the keychain, not the data folder ([plan.md](plan.md) D3);
-2026-12-10 — FR-009 and FR-010, for how the comments are sent (plan D7)
+2026-12-10 — FR-009 and FR-010, for how the comments are sent (plan D7); FR-011 and FR-012, for what a comment can be
+linked to today (plan D11, D12)
 
 **Input**: Operator's requests (translated from Spanish), julioarguello/alfabeta#312:
 
@@ -195,10 +196,13 @@ initials.
 
 **Linking**
 
-- **FR-011**: A comment linked to an event (an exam, a due date) MUST be cited by that event wherever it shows: the agenda
-  line, the calendar event's description, the task.
-- **FR-012**: A comment linked to a topic MUST reach that topic's notebook material with its date and role; a classmate
-  or the student appears there as «un compañero» or «el alumno», never by name or initials.
+- **FR-011**: A teacher's comment linked to an event (an exam, a due date) MUST be cited by that event wherever it shows:
+  the agenda line today, and the calendar event's description once spec 003 writes it. alfabeta writes no task (spec
+  003 FR-024), so there is none to cite it. Any other role's comment stays a notice (FR-009). *(Amended 2026-12-10.)*
+- **FR-012**: A class comment linked to a topic MUST reach that topic's notebook material with its date and role; a
+  classmate or the student appears there as «un compañero» or «el alumno», never by name or initials. A private comment
+  MUST NOT: it is the teacher and the student on the student's own work, which never enters a notebook's material
+  (spec 005 FR-010, constitution III). *(Amended 2026-12-10.)*
 - **FR-013**: Everything is per student: one student's comments never reach another's state, folder or notebook.
 
 ### Key Entities

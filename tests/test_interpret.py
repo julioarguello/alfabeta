@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -232,6 +233,146 @@ def test_the_family_s_correction_prevails():
         DecisionType.EXAM_CORRECTION, found.origin, {"discarded": "true"}, "f", DecisionState.CONFIRMED, TODAY
     )
     assert not any(e.detected for e in agenda(current, [found, dropped]).entries())
+
+
+# What an event and a topic get (FR-011, FR-012).
+
+
+def lines(current: dict[str, Any], category: str) -> list[str]:
+    found = agenda(current).to_markdown().splitlines()
+    return [line for line in found if line.startswith("- ") and f" · {category} · " in line]
+
+
+def test_an_event_cites_its_teacher_s_comment_and_agenda_json_does_not():
+    for kind in ("class", "private"):
+        current = world(row("k1", "teacher", "Traed la ficha impresa."), kind=kind, due="2026-12-15")
+        before = agenda(current).to_json()
+        run(current, Fake(fact(sentence="Hay que llevar la ficha impresa")))
+        [line] = lines(current, "entrega")
+        assert " · pendiente · comentario del profesor del 8 dic · " in line
+        assert agenda(current).to_json() == before
+
+
+def test_only_a_teacher_s_comment_that_stands_and_says_something_is_cited():
+    silent = world(row("k1", "teacher", "Gracias."))
+    run(silent, Fake())
+    others = world(row("k1", "mate", "Es para el 15."), row("k2", "student", "¿El 15?"))
+    run(others, Fake(fact("exam", "2026-12-15", moved=True)))
+    edited = world(row("k1", "teacher", "Traed la ficha."))
+    run(edited, Fake(fact()))
+    merge(edited, row("k1", "teacher", "Nada."))
+    withdrawn = world(row("k1", "teacher", "Traed la ficha."))
+    run(withdrawn, Fake(fact()))
+    merge(withdrawn)
+    for current in (silent, others, edited, withdrawn):
+        assert [e.cited for e in agenda(current).entries()] == [()]
+
+
+def test_an_exam_cites_another_comment_of_its_subject_that_names_its_day_but_never_its_own():
+    current = world(row("k1", "teacher", "El examen, el 17.", "7 dic"), row("k2", "teacher", "Recordad, el 17."))
+    run(current, Fake(fact("exam", "2026-12-17")))
+    [exam] = [e for e in agenda(current).entries() if e.detected]
+    assert (exam.comment_on, exam.cited) == (dt.date(2026, 12, 7), (dt.date(2026, 12, 8),))
+
+
+def test_an_exam_never_cites_the_comment_it_comes_from_even_with_no_day_to_show():
+    current = world(row("k1", "teacher", "El examen, el 17.", "¿cuándo?"))
+    run(current, Fake(fact("exam", "2026-12-17")))
+    [exam] = [e for e in agenda(current).entries() if e.detected]
+    assert (exam.comment_on, exam.cited) == (None, ())
+
+
+def test_a_day_the_family_corrected_is_cited_by_no_other_exam():
+    current = world(row("k1", "teacher", "El examen, el 17.", "7 dic"), row("k2", "teacher", "Recordad, el 17."))
+    run(current, Fake(fact("exam", "2026-12-17")))
+    first, second = propose(current)
+    dropped = Decision(
+        DecisionType.EXAM_CORRECTION, second.origin, {"discarded": "true"}, "f", DecisionState.CONFIRMED, TODAY
+    )
+    current["items"]["i-2"] = {**current["items"]["i-1"], "id": "i-2"}
+    current["comments"]["k1"]["item"] = "i-2"
+    moved = replace(first, origin=first.origin.replace("i-1", "i-2"))
+    [exam] = [e for e in agenda(current, [moved, second, dropped]).entries() if e.detected]
+    assert exam.cited == ()
+
+
+def test_what_is_only_posted_cites_nothing():
+    current = world(row("k1", "teacher", "Leedlo."))
+    current["items"]["i-1"] |= {"type": "material", "status": None}
+    run(current, Fake(fact()))
+    assert [(str(e.list), e.cited) for e in agenda(current).entries()] == [("posted", ())]
+
+
+def test_an_exam_of_another_subject_or_day_is_not_cited_nor_by_a_comment_of_a_withdrawn_item():
+    def exams(current: dict[str, Any]) -> list[tuple[dt.date, ...]]:
+        links = {**LINKS, "c-2": Subject("Lengua", "Lengua inventada")}
+        forged = Decision(
+            DecisionType.DETECTED_EXAM,
+            "i-2#exam-1",
+            {"date": "2026-12-17", "category": "exam"},
+            "f",
+            DecisionState.CONFIRMED,
+            TODAY,
+        )
+        correction = Decision(
+            DecisionType.EXAM_CORRECTION, forged.origin, {"date": "2026-12-17"}, "f", DecisionState.CONFIRMED, TODAY
+        )
+        builder = AgendaBuilder(YEAR, links, Classifier(("es",)), [forged, correction], current, {"c-1": CAPTURED})
+        return [e.cited for e in builder.entries() if e.detected]
+
+    def state_with(class_id: str, date: str = "2026-12-17") -> dict[str, Any]:
+        current = world(row("k1", "teacher", "El examen es el 17."))
+        run(current, Fake(fact("exam", date)))
+        current["items"]["i-2"] = {**current["items"]["i-1"], "id": "i-2", "class_id": class_id}
+        return current
+
+    assert exams(state_with("c-1")) == [(dt.date(2026, 12, 8),)]
+    assert exams(state_with("c-2")) == [()]
+    assert exams(state_with("c-1", "2026-12-18")) == [()]
+    gone = state_with("c-1")
+    gone["items"]["i-1"]["withdrawn_at"] = "2026-12-10"
+    assert exams(gone) == [()]
+
+
+def test_a_topic_s_clarifications_tell_whose_word_each_is_and_never_who():
+    current = world(
+        row("k1", "teacher", "Entra la 40.", "7 dic"), row("k2", "mate", "Y la 41."), row("k3", "student", "Vale.")
+    )
+    run(current, Fake(fact(sentence="Entra la página [40](http://x)")))
+    note = Keeper(current).clarifications("i-1")
+    assert note == (
+        "# Aclaraciones en los comentarios de Classroom\n\n"
+        "- 07/12/2026 · El profesor dice: Entra la página [40](http://x).\n"
+        "- 08/12/2026 · Un compañero dice: Entra la página [40](http://x). Classroom no lo confirma.\n"
+        "- 08/12/2026 · El alumno dice: Entra la página [40](http://x). Classroom no lo confirma.\n"
+    )
+    for secret in (*INITIALS.values(), *PERSON.values()):
+        assert secret not in note
+
+
+def test_a_private_comment_never_reaches_a_topic_s_clarifications():
+    current = world(row("k1", "teacher", "Corrige el 3."), kind="private")
+    run(current, Fake(fact(sentence="Hay que corregir el ejercicio 3")))
+    assert Keeper(current).clarifications("i-1") is None
+
+
+def test_a_comment_read_once_as_a_class_one_by_mistake_is_private_for_good():
+    current = world(row("k1", "teacher", "Corrige el 3."))
+    run(current, Fake(fact()))
+    merge(current, row("k1", "teacher", "Corrige el 3."), kind="private")
+    assert Keeper(current).clarifications("i-1") is None
+    merge(current, row("k1", "teacher", "Corrige el 3."))
+    assert Keeper(current).clarifications("i-1") is None
+
+
+def test_clarifications_go_when_their_comment_is_edited_withdrawn_or_says_nothing():
+    for later in ([row("k1", "teacher", "Nada.")], []):
+        current = world(row("k1", "teacher", "Entra la 40."))
+        assert Keeper(current).clarifications("i-1") is None  # not interpreted yet
+        run(current, Fake(fact()))
+        assert Keeper(current).clarifications("i-1") is not None
+        merge(current, *later)
+        assert Keeper(current).clarifications("i-1") is None
 
 
 # What is sent, and when (FR-008, FR-010, FR-007).

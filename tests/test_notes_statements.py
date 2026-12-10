@@ -166,6 +166,8 @@ def test_every_language_captured_and_the_classroom_material_are_searched_but_nev
     drive.put("ficha", "enunciado.md", "text/markdown", b"Ficha ZORONGO-FICHA: problema 3", parent="item")
     drive.put("mia", "entrega - resuelto.md", "text/markdown", b"ZORONGO-ENTREGA", parent="item")
     drive.put("nota", "correccion.md", "text/markdown", b"ZORONGO-NOTA", parent="item")
+    # Nor what the class comments say, which may be a classmate's word (spec 011 plan D12).
+    drive.put("dicho", "aclaraciones de los comentarios.md", "text/markdown", b"ZORONGO-COMENTARIO", parent="item")
     answerer = ScriptedAnswerer(statements=[listed(PROBLEM), found({"problem": "P1", "candidates": []})])
     feed = ScriptedFeed(drive, [[PHOTO]])
     state = DriveNotesStateStore(drive)
@@ -178,6 +180,7 @@ def test_every_language_captured_and_the_classroom_material_are_searched_but_nev
     assert "Tema01_ES.md" in search and "Tema01_EU.md" in search and "Ikasgaia 1" in search
     assert "ZORONGO-FICHA" in search and "2026-10-01" in search
     assert "ZORONGO-ENTREGA" not in search and "ZORONGO-NOTA" not in search
+    assert "ZORONGO-COMENTARIO" not in search
     assert search.index("Tema01_ES.md") < search.index("ZORONGO-FICHA")  # the textbook first
 
 

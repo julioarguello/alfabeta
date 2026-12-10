@@ -91,6 +91,15 @@ Tests come before the code they cover. `[P]` marks tasks that touch different fi
 - [ ] T022 Deploy, outside 15:00–17:30; the first read's counts; the family reads the first notices and says whether
   they are right.
 
-## Slice 5
+## Slice 5 — linking
 
-Planned when slice 4 is merged: linking (FR-011, FR-012).
+- [x] T023 [P] Tests first:
+  - a teacher's comment is cited by its item's event and by the subject's exam of that day; nobody else's ever is, nor
+    one edited or withdrawn; `agenda.json` is the same with and without it;
+  - the clarifications hold no initials, label or hash; a private comment never reaches them; nobody else's is shown
+    as the teacher's; they go when their comment does; an item with no topic has none;
+  - every other file is placed where it was, and the living file takes the note.
+- [x] T024 `agenda.py`, `model.py`: the citation (plan D11).
+- [x] T025 `comments.py`, `placement.py`, `replicas.py`: the clarifications (plan D12).
+- [ ] T026 Deploy, outside 15:00–17:30, once slice 4's first scheduled read is checked (T022).
+- [ ] T027 With spec 003: a calendar event's description cites the comment (FR-011).

@@ -328,7 +328,7 @@ single file `YYYYMMDD - <title>.<ext>`, a text note `.md`, or a folder `YYYYMMDD
 its files, `descripcion.md` and `enlaces.md`.
 *(Amendment 2026-12-01, spec 011 FR-006: an item's comments file, which carries classmates' names,
 is never part of the living file; the topic's material gets comments only as spec 011 FR-012 writes
-them, without names.)*
+them, without names: the item's `aclaraciones de los comentarios.md`, spec 011 plan D12.)*
 
 **Why this priority**: the teacher's material ranks second (spec 002), and without this the
 notebook only learns of it when someone runs the study pack.

@@ -114,6 +114,7 @@ class ReplicaRole(StrEnum):
     MATERIAL = "material"
     ANNOUNCEMENT = "announcement"
     COMMENTS = "comments"  # spec 011 plan D5: an item's or announcement's comments file
+    CLARIFICATIONS = "clarifications"  # spec 011 plan D12: what an item's class comments say, for its notebook
 
 
 class GradingState(StrEnum):
@@ -376,6 +377,7 @@ class AgendaEntry:
     folder: str = ""
     by_comment: bool = False  # a teacher's comment announced it (spec 011), written on `comment_on`
     comment_on: dt.date | None = None
+    cited: tuple[dt.date, ...] = ()  # the days of the teacher's comments linked to it (spec 011 plan D11)
 
     def __post_init__(self) -> None:
         """Reject a value the data model forbids."""

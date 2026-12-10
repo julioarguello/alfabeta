@@ -196,6 +196,34 @@ is written (spec 001 FR-020). An exam's line adds «según un comentario del pro
 `interpreted` holds the text's hash and the facts kept. The run's log line gains `interpretation`, counts only:
 calls, comments, exams, notices, failed, still pending, tokens in and out, and the reason a pass ended early.
 
+### D11 — The agenda cites a teacher's comment (FR-011)
+
+The link is the page's, never the model's: nothing new is asked of it, so no comment is sent again. An entry that is
+an event (in «Pendiente» or «Hecho») ends with «comentario del profesor del <date>» for each teacher's comment that
+stands and holds a fact, when the comment hangs on the entry's item, or when it names an exam of the same subject and
+day, unless the family corrected that exam. The day of the comment the entry itself comes from is not repeated. `agenda.json` stays without them.
+
+The calendar and the tasks of FR-011's first wording have nothing to cite yet: spec 003 is not built, and it writes
+no task.
+
+### D12 — A topic's clarifications (FR-012)
+
+A note of its own, role `ReplicaRole.CLARIFICATIONS`, since the comments file holds initials and is never a source:
+
+- `aclaraciones de los comentarios.md` in the item's folder, or «<stem> - aclaraciones de los comentarios.md» beside its note or single file, placed after
+  the comments file so no other name changes;
+- one line per fact of the item's **class** comments that stand, oldest first: the date, «El profesor dice: …», or
+  «Un compañero dice: … Classroom no lo confirma.» Only the facts read, never the comment's own text;
+- only for an item in a topic: an announcement, or an item with no topic, is linked to none;
+- dropped when nothing is left to say; one the family edited stays then, but a new fact writes it again.
+
+A comment once read as private stays private, whatever a later read says. (In the pages saved by R1, every thread is
+under its count heading and a second title, «Comentarios privados» or «Comentarios de la clase».)
+
+It reaches the notebook as any other file of the item does: the living file takes it with no change to spec 005's
+placing code, on the next pass of `note transcribe`; only the search for the problems' statements skips it. It is written from what earlier reads interpreted, so a new fact is in it
+one read later.
+
 ## Slices and pull requests
 
 1. **This plan, the tasks and the FR-001a amendment.** A docs PR.
