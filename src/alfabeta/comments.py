@@ -13,10 +13,14 @@ holds a text, initials or a label: counts only (FR-007).
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 from dataclasses import dataclass
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from alfabeta.dates import MADRID, DateError, DateResolver
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 
 CLASS = "class"
 PRIVATE = "private"
@@ -25,6 +29,9 @@ TEACHER = "teacher"
 STUDENT = "student"
 CLASSMATE = "classmate"
 UNCLASSIFIED = "unclassified"
+# What a fact read in a comment is (interpret.py).
+EXAM = "exam"
+NOTICE = "notice"
 
 # What the comments file calls each kind and role (plan D5).
 _KIND_HEADINGS = {CLASS: "Comentarios de la clase", PRIVATE: "Comentarios privados"}
@@ -82,6 +89,52 @@ def role(kind: str, row: dict[str, Any]) -> str:
     if kind == PRIVATE:
         return TEACHER
     return TEACHER if row.get("is_author") else CLASSMATE
+
+
+# Between an item's id and the comment's in the origin of an exam a comment announces. Not `#exam-`, which is
+# the item's own text's: such an exam settles no candidate of the item (classification.py).
+_COMMENT_MARK = "#comment-"
+
+
+def text_hash(record: Mapping[str, Any]) -> str:
+    """The SHA-256 of a kept comment's latest text."""
+    return hashlib.sha256(str(record["versions"][-1]["text"]).encode()).hexdigest()
+
+
+def exam_origin(item: str, comment: str, k: int) -> str:
+    """The origin of the `k`-th exam a comment announces: `<item>#comment-<comment>-<k>`."""
+    return f"{item}{_COMMENT_MARK}{comment}-{k}"
+
+
+def exam_comment(origin: str) -> tuple[str, str] | None:
+    """The item and the comment an exam's origin names, or None when no comment announced it."""
+    item, mark, rest = origin.partition(_COMMENT_MARK)
+    return (item, rest.rpartition("-")[0]) if mark else None
+
+
+def said_on(record: Mapping[str, Any]) -> dt.date | None:
+    """The day a comment was written, or None when Classroom's words for it could not be read."""
+    value = record.get("date")
+    return dt.date.fromisoformat(str(value)[:10]) if value else None
+
+
+def facts_of(record: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """The facts of the comment's text as it is now (interpret.py); none while it waits or after it changed."""
+    done = cast("dict[str, Any] | None", record.get("interpreted"))
+    if done is None or done.get("hash") != text_hash(record):
+        return []
+    return cast("list[dict[str, Any]]", done["facts"])
+
+
+def is_exam(record: Mapping[str, Any], fact: Mapping[str, Any]) -> bool:
+    """FR-009's gate: a teacher's comment, read with no one else's words beside it, that names an exam's day."""
+    done = cast("dict[str, Any]", record.get("interpreted") or {})
+    return (
+        fact["kind"] == EXAM
+        and fact["date"] is not None
+        and record["role"] == TEACHER
+        and done.get("by_teacher") is True
+    )
 
 
 def comment_date(resolver: DateResolver, text: str) -> str | None:
@@ -216,6 +269,9 @@ class Keeper:
             }
             counts.new += 1
             return
+        done = cast("dict[str, Any] | None", record["interpreted"])
+        if who == TEACHER and done is not None and not done.get("by_teacher"):
+            record["interpreted"] = None  # read beside others' words, it can announce no exam (FR-009)
         record["role"], record["label"] = who, label
         record["withdrawn"] = None  # shown again
         versions = cast("list[dict[str, Any]]", record["versions"])

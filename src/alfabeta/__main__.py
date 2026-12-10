@@ -16,7 +16,7 @@ import sys
 import time
 import webbrowser
 from pathlib import Path
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 from zoneinfo import ZoneInfo
 
 from alfabeta import (
@@ -30,6 +30,7 @@ from alfabeta import (
     decisions,
     downloads,
     guardrail,
+    interpret,
     mail,
     plan,
     replicas,
@@ -56,6 +57,11 @@ from alfabeta.model import AgendaCategory, AgendaList, DecisionType, RunMode, St
 from alfabeta.notes import cli as notes_cli
 from alfabeta.notes import refresh, watch
 from alfabeta.output import say as _say
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from alfabeta.model import Subject
 
 MADRID = ZoneInfo("Europe/Madrid")
 PROBE_SUMMARY = "Prueba alfabeta · ignorar"
@@ -469,6 +475,9 @@ def _cmd_apply(args: argparse.Namespace, home: Path, keychain: KeychainStore) ->
     # Whatever the scope, the school year's agenda from the state just saved (contracts/cli.md, apply),
     # with one line per report the cloud left in Drive (spec 005 T036).
     reports = _list_reports(cfg, lock.data_dir, keychain)
+    interpreted = interpret.Outcome()
+    if lease.get("mode") != "unattended":  # a cloud run holds no comment (spec 011, Out of this spec)
+        interpreted = _interpret(cfg, applier.state, links, store, store_log, keychain, lambda: lock.renew(run))
     agenda_written = _agenda_builder(cfg, lock.data_dir, applier.state, reports).write(cfg.base)
     # The student's other accounts keep editing the school-year folder, even after a partial run (FR-011a).
     # An unattended run writes neither the master nor the shares (FR-036).
@@ -496,10 +505,19 @@ def _cmd_apply(args: argparse.Namespace, home: Path, keychain: KeychainStore) ->
         "shares": share.counts(shared),
         # Spec 011 plan D6: comments by count only, never a text, a name or initials.
         "comments": applier.comment_counts.as_dict(),
+        "interpretation": interpreted.as_dict(),
     }
     store_log.log(line)
     for text in _summary(applier, list(planned.get("pending_decisions", [])), stopped, agenda_written):
         _say(text)
+    if interpreted.interpreted:
+        _say(
+            f"comments interpreted: {interpreted.interpreted} "
+            f"({interpreted.exams} exams, {interpreted.notices} notices)"
+        )
+    if interpreted.waiting:
+        why = f" ({interpreted.ended})" if interpreted.ended else ""
+        _say(f"comments waiting to be interpreted: {interpreted.waiting}{why}")
     if cfg.share_with:
         _say(share.summary(shared))
     _emit(
@@ -507,6 +525,43 @@ def _cmd_apply(args: argparse.Namespace, home: Path, keychain: KeychainStore) ->
         | {"not_fetched": len(applier.not_fetched)}
     )
     return EXIT_OK
+
+
+def _interpret(
+    cfg: config.StudentConfig,
+    current: dict[str, Any],
+    links: dict[str, Subject],
+    store: decisions.DecisionStore,
+    store_log: state.StateStore,
+    keychain: KeychainStore,
+    renew: Callable[[], object],
+) -> interpret.Outcome:
+    """What the new comments say, kept in `current` and, for a teacher's exam, in the decisions (spec 011 plan D7).
+
+    Whatever fails leaves the comments pending and the sync goes on (constitution VII); the log says
+    only that it did.
+    """
+    outcome = interpret.Outcome()
+    work = json.loads(json.dumps(current))  # `current` changes only with what reached the disk
+    today = decisions.today()
+    # Any failure at all, the key's and the network's included: a comment can wait, the material cannot.
+    try:
+        reading = interpret.Pass(work, links, cfg.school_year)
+        try:
+            if reading.pending():
+                transport = UrllibTransport(timeout=interpret.TIMEOUT_SECONDS)
+                claude = interpret.ClaudeInterpreter.from_store(transport, keychain, cfg.student, cfg.notes_model)
+                reading.run(claude, today, time.monotonic, renew, outcome)
+        finally:  # what was read before a failure is kept
+            outcome.waiting = len(reading.pending())
+            if store.propose(reading.proposals(today), today)[0]:
+                store.save()
+            if work != current:
+                store_log.save(work)
+                current.update(work)
+    except Exception as err:
+        outcome.ended = type(err).__name__
+    return outcome
 
 
 def _agenda_builder(

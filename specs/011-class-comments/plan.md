@@ -51,8 +51,8 @@ taken only once its comments have stopped painting.
 - `person`: HMAC-SHA256 of the name, in NFC with spaces collapsed, under the student's key, in hex;
 - `is_student`: the row's menu has a `[role=menuitem]` whose text is «Eliminar», and the name equals the account name
   in the Google bar's «Cuenta de Google: <name> (<address>)» label. `null` when the two disagree (research D3);
-- `is_author`: the name equals the author shown in the item's header, or the author of any announcement on the same
-  stream page.
+- `is_author`: the name is the author of some classwork of the class, which its items' headers show: a teacher
+  (research D3). So a class's threads are sealed once all its items are read.
 
 The hasher is injected like `load`, `sleep` and `now`; in the page it is `crypto.subtle`. With no key, or with any
 error in the comment step, the item or post carries `comments: null`, meaning not read. The material is returned as
@@ -133,6 +133,69 @@ Known limits, accepted (#312 review):
 Each class event and the run's log line add counts only: comments read, new, changed, withdrawn, unread items,
 `damaged_names`.
 
+### D7 — When and with what the comments are interpreted (FR-008, FR-010)
+
+Inside `classroom apply`, after the state with the merged comments is saved and before the agenda is written, so
+the same read shows what it found. The module is `src/alfabeta/interpret.py`.
+
+- **Pending**: a comment whose `interpreted` is `null` and that is not withdrawn, of an item still placed and in a
+  linked class. The role does not exempt one: the student's own comments are interpreted too (Edge Cases).
+- **A teacher's comments and the others never share a call.** An item or announcement with pending comments gets
+  one call for its teacher's and one for everyone else's, so no classmate's words can make the model pin an exam
+  on the teacher. The calls go to the Messages API through spec 004's `HttpTransport`, with the key
+  `claude set-key` stores and the model of `notes.model`: no new dependency, key or setting. The answer is a JSON
+  schema (`output_config.format`), effort `medium`.
+- **What is sent**: the subject's folder name; the item's title (none for an announcement, whose title is its own
+  first line and may be a student's), kind, posted and due dates and topic; and the
+  pending comments only, each with a number, its role as a word, its date with the weekday and its text. Never
+  initials, hashes, Classroom ids or links, nor a comment already interpreted.
+- **What comes back**, per comment: zero or more facts, each `exam` or `notice`, with its date (`YYYY-MM-DD` or
+  `YYYY-MM-DDTHH:MM`) or none, whether it moves a date already set, and one Spanish sentence.
+- **Failure**: no key, no network, a refusal, a spend limit or an answer that does not fit leave those comments
+  pending and stop nothing else. A spend limit, a missing or refused key, or an API that does not answer ends the
+  pass; any other failure costs only its call. A comment whose call failed goes alone, and last, in the next pass. A
+  call carries at most 10 comments; a pass makes at most 40 calls and starts none after 5 minutes. A cloud run, which
+  holds no comments, makes none. What a pass read reaches the agenda only once the state that holds it is saved.
+- **Again** only when the comment's text changes, or when its author turns out to be a teacher.
+
+### D8 — What a fact becomes: decided in code (FR-008, FR-009)
+
+| Role of the comment | Fact `exam` | Fact `notice` |
+|---|---|---|
+| `teacher` | a detected exam; with no day, a notice | a notice, «El profesor dice: …» |
+| `classmate`, `unclassified` | a notice | a notice, «Un compañero dice: … Classroom no lo confirma.» |
+| `student` | a notice | a notice, «El alumno dice: … Classroom no lo confirma.» |
+
+- **The detected exam** is a `detected_exam` proposal in `decisions.json`, as a post's is: origin
+  `<item>#comment-<comment id>-<k>`, never `#exam-`, so it settles no candidate of the item's own text; target
+  `date` and `category` (`exam`); a fixed `reason`; `origin_hash` the SHA-256 of the comment's text. It holds no
+  word of the comment. It counts once proposed, «detectado», and the family corrects or discards it with
+  `decision update-exam`.
+- **The agenda checks the gate again**: it shows a comment's exam only while the state holds that comment, not
+  withdrawn, with that text and with the role `teacher` (the family's correction keeps it past an edit). An exam
+  of the same subject and day the agenda already has is not listed twice, unless the family corrected it. Its
+  title is the item's.
+- **A date** the answer gives must be a real one, not before the comment and inside the school year; otherwise
+  the fact has none.
+- **A moved date**: when the answer says so and Classroom shows another due date, the notice adds «Classroom
+  muestra <date>». A moved exam, or one whose day differs from the decision in force, adds a notice asking the family
+  to check the one already in the agenda.
+- **The sentence** is the model's and the comment is untrusted: it is cut to one line of 200 characters, its
+  Markdown is escaped, and the role's words around it are the code's.
+
+### D9 — Notices in the agenda
+
+Lines at the top of `agenda.md`, after the notices it already has (spec 001 FR-020c fixes the order of its lists):
+«Comentario», the comment's day, subject, what it says, the item's title and its Classroom link. Newest first.
+`agenda.json` does not carry them. A notice leaves once its comment is withdrawn or edited, or once its class has a
+capture later than its date or, with no date, than 21 days after the comment: nothing depends on the day the agenda
+is written (spec 001 FR-020). An exam's line adds «según un comentario del profesor del <date>».
+
+### D10 — The record and the log
+
+`interpreted` holds the text's hash and the facts kept. The run's log line gains `interpretation`, counts only:
+calls, comments, exams, notices, failed, still pending, tokens in and out, and the reason a pass ended early.
+
 ## Slices and pull requests
 
 1. **This plan, the tasks and the FR-001a amendment.** A docs PR.
@@ -145,7 +208,7 @@ Each class event and the run's log line add counts only: comments read, new, cha
 3. **The host keeps them and writes the file.**
    - `capture.py`, the state, labels and roles, `ReplicaRole.COMMENTS`, the note, and the living file's skip.
    - The SC-003 test: after extract, collect and apply, a planted name is in no file at all.
-4. **Interpretation** (spec slice 4), its own plan update.
+4. **Interpretation** (D7 to D10).
 5. **Linking** (spec slice 5).
 
 **Deployment:** the host first, then the image, never between 15:00 and 17:30. An old image with a new host reads no

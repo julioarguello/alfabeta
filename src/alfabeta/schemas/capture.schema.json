@@ -150,7 +150,7 @@
               "initials": { "type": "string", "pattern": "^\\S*$", "maxLength": 12, "description": "One letter per word of the shown name, upper case, no space" },
               "person": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "HMAC-SHA256 of the shown name under the student's key, in hex (research D2)" },
               "is_student": { "type": ["boolean", "null"], "description": "«Eliminar» in the row's menu and the account's name agree; null when they do not" },
-              "is_author": { "type": "boolean", "description": "The shown name is the item's or an announcement's author on the same page" },
+              "is_author": { "type": "boolean", "description": "The shown name is the author of some classwork of the class: a teacher (spec 011 research D3)" },
               "date_text": { "type": "string", "description": "As shown, without the bullet: «10:34», «Ayer», «3 nov»" },
               "text": { "type": "string" }
             }

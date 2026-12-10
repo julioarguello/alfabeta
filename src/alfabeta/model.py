@@ -374,6 +374,8 @@ class AgendaEntry:
     origin: str | None = None
     corrected: bool = False
     folder: str = ""
+    by_comment: bool = False  # a teacher's comment announced it (spec 011), written on `comment_on`
+    comment_on: dt.date | None = None
 
     def __post_init__(self) -> None:
         """Reject a value the data model forbids."""

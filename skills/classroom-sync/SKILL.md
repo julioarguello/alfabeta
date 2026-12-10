@@ -136,7 +136,8 @@ Below, `alfabeta <command>` stands for that line.
    `alfabeta decision propose --file <file>`. A detected exam counts from that moment, unconfirmed:
    the next `classroom apply` puts it in the agenda, marked «detectado». In an interactive run, tell the family
    each one with its date and each candidate you dismissed; what they say
-   is a correction, `alfabeta decision update-exam --origin <item>#exam-<k>` with `--date YYYY-MM-DD`,
+   is a correction, `alfabeta decision update-exam --origin <item>#exam-<k>` (for one a teacher's comment announced,
+   `<item>#comment-<comment>-<k>`, spec 011) with `--date YYYY-MM-DD`,
    `--category <category>` or, when it is no exam, `--discard`; a dismissal they disagree with is
    `alfabeta decision confirm --type dismissed_candidate --origin <item> --reject`. In a scheduled run ask nothing: they
    stay as detected. Then `alfabeta classroom plan` again.

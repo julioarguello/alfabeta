@@ -6,7 +6,8 @@
 
 **Status**: Draft
 
-**Amended**: 2026-12-09 — FR-001a's hash key lives in the keychain, not the data folder ([plan.md](plan.md) D3)
+**Amended**: 2026-12-09 — FR-001a's hash key lives in the keychain, not the data folder ([plan.md](plan.md) D3);
+2026-12-10 — FR-009 and FR-010, for how the comments are sent (plan D7)
 
 **Input**: Operator's requests (translated from Spanish), julioarguello/alfabeta#312:
 
@@ -186,9 +187,11 @@ initials.
   exam, a clarification). A due date Classroom itself shows always wins over a comment: the notice says they differ.
 - **FR-009**: Only a teacher's comment MAY become a detected exam, by the same path and with the same confirmation as
   one read from a Classroom post. A comment of any other role MUST become only a notice in the agenda, naming the role
-  and «Classroom no lo confirma»; it MUST NOT create an exam or change a date, whatever the model answers.
-- **FR-010**: A comment that has been interpreted MUST NOT be sent again unless its text changes. A failed interpretation
-  MUST leave the comment pending for the next read and stop nothing else.
+  and «Classroom no lo confirma»; it MUST NOT create an exam or change a date, whatever the model answers. So a call
+  whose answer may become an exam MUST carry no comment but the teacher's (plan D7).
+- **FR-010**: A comment that has been interpreted MUST NOT be sent again unless its text changes, or its author turns
+  out to be a teacher. A failed interpretation MUST leave the comment pending for the next read and
+  stop nothing else.
 
 **Linking**
 

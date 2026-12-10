@@ -69,13 +69,28 @@ Tests come before the code they cover. `[P]` marks tasks that touch different fi
   - rewritten only when its bytes change.
 - [x] T014 The living file of spec 005, and any other reader of a topic folder, skip the comments file. Tested.
 - [x] T015 Counts in the class events and the run's log line (plan D6). Tested against the FR-007 rule.
-- [ ] T016 Deploy:
-  - the host, then the image, outside 15:00–17:30;
-  - the first read's counts are checked against the probe's;
-  - D5 (`damaged_names`) is recorded in research R1;
-  - the ten-day record of SC-004 starts in #312.
+- [x] T016 Deploy:
+  - the host, then the image, outside 15:00–17:30 (2026-12-09);
+  - the first read's counts are checked against the probe's (2026-12-10: 21 comments, the probe's 19 among them, 15
+    files);
+  - D5 (`damaged_names`) is recorded in research R1.
+- [ ] T017 The ten-day record of SC-004 in #312, once the operator agrees to post it.
 
-## Slices 4 and 5
+## Slice 4 — interpretation
 
-Planned when slice 3 is merged: interpretation through the API workspace (FR-008–FR-010) and linking (FR-011,
-FR-012).
+- [x] T018 [P] Tests first, in `tests/test_interpret.py`, with a fake model that answers the worst:
+  - SC-002: whatever it answers, only a teacher's comment becomes an exam, in the pass and again in the agenda;
+  - a teacher's comments never share a call with anyone else's;
+  - what is sent holds no initials, hash or id, and is sent once;
+  - every failure leaves the comments pending and never stops the apply;
+  - notices leave by the captures, and cannot bring Markdown into the agenda;
+  - `decisions.json`, `agenda.json` and the log hold no word of a comment.
+- [x] T019 `src/alfabeta/interpret.py`: the calls, the answer's check and the proposals (plan D7, D8).
+- [x] T020 `agenda.py`: the exams' gate and source, the notices (plan D8, D9).
+- [x] T021 `classroom apply` runs the pass and logs its counts (plan D7, D10).
+- [ ] T022 Deploy, outside 15:00–17:30; the first read's counts; the family reads the first notices and says whether
+  they are right.
+
+## Slice 5
+
+Planned when slice 4 is merged: linking (FR-011, FR-012).

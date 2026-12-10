@@ -1030,8 +1030,9 @@ test("with no key comments are absent, with a hash that fails they are null, and
   assert.deepEqual(keyed.stream.map((p) => ({ ...p, comments: undefined })), plain.stream.map((p) => ({ ...p, comments: undefined })));
 });
 
-test("on the stream, an announcement's class comments are read, its author taken as an author", async () => {
+test("on the stream, an announcement's class comments are read, the classwork's author taken as a teacher", async () => {
   const prepare = (doc, path) => {
+    plantAssignment(doc, path); // its header names TEACHER
     if (!/^\/u\/\d+\/c\/[^/]+$/.test(path)) return;
     const [first] = doc.querySelectorAll("[data-stream-item-id] .s2g3Xd");
     first.querySelector("h2").remove(); // the fixture's own heading is replaced by a thread with rows
@@ -1046,6 +1047,31 @@ test("on the stream, an announcement's class comments are read, its author taken
   assert.deepEqual(withRows[0].comments.class.rows.map((r) => [r.initials, r.is_author, r.is_student]), [["PI", true, false], ["CFU", false, false]]);
   assert.equal(withRows[0].comments.class.whole, true);
   for (const leak of [CLASSMATE, TEACHER, "Comentario publicado por"]) assert.ok(!JSON.stringify(result).includes(leak), leak);
+});
+
+test("who only posts announcements is no teacher: a student may where the class lets them", async () => {
+  const prepare = (doc, path) => {
+    if (!/^\/u\/\d+\/c\/[^/]+$/.test(path)) return;
+    const [first] = doc.querySelectorAll("[data-stream-item-id] .s2g3Xd");
+    first.querySelector("h2").remove();
+    plantThread(first, "1 comentario de clase", [{ id: "s1", name: TEACHER, date: "22 sept", text: "El examen es el 17." }]);
+  };
+  // The fixture's announcements are «Publicado por» TEACHER, and no classwork is.
+  const { result } = await capture({ ...KEYED, override: { "/u/5/c/synth-1": "stream-announcements" }, prepare });
+  const [post] = result.stream.filter((p) => p.comments.class.rows.length);
+  assert.deepEqual(post.comments.class.rows.map((r) => r.is_author), [false]);
+});
+
+test("a teacher of one item is a teacher on every page of the class, its header read or not", async () => {
+  const material = (doc, path) => {
+    plantAssignment(doc, path);
+    if (!/\/m\/[^/]+\/details$/.test(path)) return;
+    for (const e of doc.querySelectorAll(".rec5Nb")) e.remove();
+    plantThread(doc.body, "1 comentario de clase", [{ id: "m1", name: TEACHER, date: "3 nov", text: "Entra la 40." }]);
+  };
+  const { result } = await capture({ ...KEYED, prepare: material });
+  const item = result.items.find((i) => i.type === "material");
+  assert.deepEqual(item.detail.comments.class.rows.map((r) => r.is_author), [true]);
 });
 
 test("a row Google drew without its author, date or text, or with no heading above it, leaves its holder unread", async () => {
