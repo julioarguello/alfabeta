@@ -154,7 +154,7 @@ def test_a_topic_s_item_gets_its_class_comments_clarifications_and_nothing_else_
     before = box.files()
     _read_in(box, "k1", "k2", "k3", "k4")  # k1 and k2 are private; k4's announcement has no topic
     box.apply()
-    note = f"{TOPIC}/20261006 - Ficha inventada de mezclas/aclaraciones.md"
+    note = f"{TOPIC}/20261006 - Ficha inventada de mezclas/aclaraciones de los comentarios.md"
     after = box.files()
     assert set(after) - set(before) == {note}
     assert (box.base / note).read_text().splitlines()[2:] == [
@@ -166,7 +166,7 @@ def test_a_topic_s_item_gets_its_class_comments_clarifications_and_nothing_else_
 
 def test_the_clarifications_go_with_their_comment_unless_the_family_edited_them(box: Box):
     _run(box)
-    note = box.base / f"{TOPIC}/20261006 - Ficha inventada de mezclas/aclaraciones.md"
+    note = box.base / f"{TOPIC}/20261006 - Ficha inventada de mezclas/aclaraciones de los comentarios.md"
     path = box.data / "state.json"
 
     def silence() -> None:
@@ -186,3 +186,22 @@ def test_the_clarifications_go_with_their_comment_unless_the_family_edited_them(
     silence()
     box.apply()
     assert "De la familia." in note.read_text()
+    kept = json.loads(path.read_text())
+    assert not [k for k in kept["replicas"] if k.endswith("#clarifications")]  # it no longer counts as alfabeta's
+
+
+def test_a_note_whose_name_another_took_is_not_taken_away(box: Box):
+    """Two items whose notes swap names: the one that moves does not unlink what now holds its old one."""
+    _run(box)
+    _read_in(box, "k3")
+    box.apply()
+    note = f"{TOPIC}/20261006 - Ficha inventada de mezclas/aclaraciones de los comentarios.md"
+    path = box.data / "state.json"
+    kept = json.loads(path.read_text())
+    [key] = [k for k in kept["replicas"] if k.endswith("#clarifications")]
+    other = box.base / f"{TOPIC}/de otro.md"
+    other.write_text("La nota de otro elemento.\n")
+    kept["replicas"][key]["path"] = f"{TOPIC}/de otro.md"
+    path.write_text(json.dumps(kept))
+    box.apply()
+    assert other.read_text() == "La nota de otro elemento.\n" and (box.base / note).is_file()

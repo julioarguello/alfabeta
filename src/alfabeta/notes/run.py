@@ -49,6 +49,7 @@ from alfabeta.notes.model import (
     addresses,
     corrected_base,
     is_announcement,
+    is_clarifications,
     is_part,
     mark_of,
     page_base,
@@ -988,7 +989,8 @@ def _sources_of(deps: NotesDeps, work: Pass, topic: str) -> list[_Source]:
     """The topic's textbook, in every language captured, then its Classroom material (FR-016d).
 
     From this run's listing, with no download, so an idle run reads nothing. `_kept` never returns the
-    student's work or its grading.
+    student's work or its grading. The clarifications are not searched: they hold no problem, and some
+    are not the teacher's word (spec 011 plan D12).
     """
     found = [_Source(f, f.name) for f in book_sources(deps.drive, topic)]
     for item_id in _filed(work.files, topic):
@@ -998,7 +1000,7 @@ def _sources_of(deps: NotesDeps, work: Pass, topic: str) -> list[_Source]:
             continue
         posted, title = named
         for path, f in _kept(deps.drive, item):
-            if not (item.is_folder and path == _LINKS):
+            if not (item.is_folder and path == _LINKS) and not is_clarifications(path):
                 label = f"Classroom «{title}» · {path}" if item.is_folder else f"Classroom «{path}»"
                 found.append(_Source(f, label, posted.isoformat(), part_kind(f.name, f.mime_type)))
     return found

@@ -41,8 +41,8 @@ SUBMISSION_FOLDER = "submission"
 COMMENTS_FILE = "comentarios.md"
 COMMENTS_SUFFIX = " - comentarios"
 # What its class comments say, for the topic's notebook (spec 011 plan D12): placed the same way.
-CLARIFICATIONS_FILE = "aclaraciones.md"
-CLARIFICATIONS_SUFFIX = " - aclaraciones"
+CLARIFICATIONS_FILE = "aclaraciones de los comentarios.md"
+CLARIFICATIONS_SUFFIX = " - aclaraciones de los comentarios"
 MAX_NAME_BYTES = 255
 SUMMARY_CHARS = 60
 
@@ -230,7 +230,7 @@ class Placer:
         With `comments`, its comments file too (spec 011 plan D5), placed last so every other
         target keeps the name it has without one: `comentarios.md` in the item's folder, else
         «<the note's or the single file's stem> - comentarios.md» beside it. With `clarifications`,
-        `aclaraciones.md` the same way, after it (plan D12).
+        `aclaraciones de los comentarios.md` the same way, after it (plan D12).
         """
         targets = self._place(item, teacher_title)
         own = targets[0].path if targets else ""

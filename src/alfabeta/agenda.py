@@ -20,6 +20,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import posixpath
+import re
 from collections import Counter
 from dataclasses import dataclass, replace
 from pathlib import PurePosixPath
@@ -81,6 +82,7 @@ DETECTED = "detectado"
 BY_COMMENT = "según un comentario del profesor"
 # A teacher's comment linked to an entry it did not announce (spec 011 plan D11).
 CITED = "comentario del profesor"
+_MARKDOWN = re.compile(r"([\\`*_\[\]<>#|])")
 _CHECK_MOVED = "Comprobad si sustituye a otro examen de la agenda."
 _CLASSROOM_SHOWS = "Classroom muestra"
 # How long a comment's notice with no date of its own stays, from the day of the comment.
@@ -232,14 +234,20 @@ class AgendaBuilder:
         """The entries, each event with the teacher's comments linked to it (spec 011 FR-011, plan D11).
 
         A comment is linked to the item it hangs on and to its subject's exam of a day it names; nobody else's
-        comment is cited (FR-009).
+        comment is cited (FR-009). A day the family corrected is no longer the comment's word.
         """
+        corrected = {d.origin for d in self.decisions if d.type == DecisionType.EXAM_CORRECTION}
         linked: list[tuple[str, dict[str, Any], str, set[str]]] = []
         for cid, record in self._comments.items():
             source, facts = items.get(str(record["item"])), classroom_comments.facts_of(record)
             if source is None or not facts or record["withdrawn"] or record["role"] != classroom_comments.TEACHER:
                 continue
-            exams = {str(f["date"])[:10] for f in facts if classroom_comments.is_exam(record, f)}
+            announced = [f for f in facts if classroom_comments.is_exam(record, f)]
+            exams = {
+                str(f["date"])[:10]
+                for k, f in enumerate(announced, start=1)
+                if classroom_comments.exam_origin(str(record["item"]), cid, k) not in corrected
+            }
             linked.append((cid, record, source[1].folder, exams))
         found: list[AgendaEntry] = []
         for entry in entries:
@@ -383,7 +391,7 @@ class AgendaBuilder:
 
     def _said(self, record: Mapping[str, Any], fact: Mapping[str, Any], item: Item, *, listed: bool) -> str | None:
         """A fact as the notice says it, or None when it is a detected exam the family has before it (`listed`)."""
-        said = classroom_comments.told(record, fact)
+        said = _MARKDOWN.sub(r"\\\1", classroom_comments.told(record, fact))  # the comment is untrusted
         if classroom_comments.is_exam(record, fact):
             return f"{said} {_CHECK_MOVED}" if fact["moved"] or not listed else None
         parts = [said]

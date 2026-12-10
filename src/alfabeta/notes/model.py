@@ -13,7 +13,7 @@ from enum import StrEnum
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Protocol
 
-from alfabeta.placement import COMMENTS_SUFFIX, SUBMISSION_FOLDER
+from alfabeta.placement import CLARIFICATIONS_FILE, COMMENTS_SUFFIX, SUBMISSION_FOLDER
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -33,6 +33,7 @@ _PREVIOUS_VERSION = re.compile(r" \(anterior \d{4}-\d{2}-\d{2}\)(\.[^.]+)?$")
 # An announcement note spec 001 writes in `No topic`.
 _ANNOUNCEMENT = re.compile(r"^\d{8} - aviso - ")
 _COMMENTS_IN_FOLDER = re.compile(r"^comentarios(?: \(\d+\))?\.md$")
+_CLARIFICATIONS = re.compile(rf"(?:^|/| - ){re.escape(CLARIFICATIONS_FILE.removesuffix('.md'))}(?: \(\d+\))?\.md$")
 _COMMENTS_BESIDE = re.compile(re.escape(COMMENTS_SUFFIX) + r"(?: \(\d+\))?$")
 # How spec 001 names a Classroom item: its posting date, then its title (constitution, Storage).
 _POSTED = re.compile(r"^(\d{8}) - (.+)$")
@@ -282,6 +283,11 @@ def is_comments(name: str) -> bool:
     if len(path.parts) != 1 or path.suffix != ".md":
         return False
     return bool(_COMMENTS_IN_FOLDER.match(path.name) or _COMMENTS_BESIDE.search(path.stem))
+
+
+def is_clarifications(name: str) -> bool:
+    """Whether a file is what an item's class comments say (spec 011 plan D12): notebook material, not the teacher's."""
+    return bool(_CLARIFICATIONS.search(name))
 
 
 def is_part(name: str) -> bool:

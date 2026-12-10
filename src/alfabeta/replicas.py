@@ -313,7 +313,8 @@ class Applier:
         record = cast("dict[str, Any] | None", self.replicas.get(key))
         if record is not None and record.get("path") != target.path:
             old = self.base / str(record["path"])
-            if old.exists():
+            # Only what this note wrote there: another item's note may have taken the name since.
+            if old.is_file() and hashlib.sha256(old.read_bytes()).hexdigest() == record.get("hash"):
                 old.unlink()
         if self._write_note(target.path, text):
             if record is None:
@@ -339,7 +340,7 @@ class Applier:
         if path.is_file() and hashlib.sha256(path.read_bytes()).hexdigest() == record.get("hash"):
             path.unlink()
             self.changed += 1
-            del self.replicas[key]
+        del self.replicas[key]  # an edited one is the family's from now on
 
     def _replicas_of(self, item: str) -> list[dict[str, Any]]:
         prefix = f"{CLASSROOM}|{item}|"

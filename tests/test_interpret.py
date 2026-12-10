@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -281,6 +282,20 @@ def test_an_exam_never_cites_the_comment_it_comes_from_even_with_no_day_to_show(
     assert (exam.comment_on, exam.cited) == (None, ())
 
 
+def test_a_day_the_family_corrected_is_cited_by_no_other_exam():
+    current = world(row("k1", "teacher", "El examen, el 17.", "7 dic"), row("k2", "teacher", "Recordad, el 17."))
+    run(current, Fake(fact("exam", "2026-12-17")))
+    first, second = propose(current)
+    dropped = Decision(
+        DecisionType.EXAM_CORRECTION, second.origin, {"discarded": "true"}, "f", DecisionState.CONFIRMED, TODAY
+    )
+    current["items"]["i-2"] = {**current["items"]["i-1"], "id": "i-2"}
+    current["comments"]["k1"]["item"] = "i-2"
+    moved = replace(first, origin=first.origin.replace("i-1", "i-2"))
+    [exam] = [e for e in agenda(current, [moved, second, dropped]).entries() if e.detected]
+    assert exam.cited == ()
+
+
 def test_what_is_only_posted_cites_nothing():
     current = world(row("k1", "teacher", "Leedlo."))
     current["items"]["i-1"] |= {"type": "material", "status": None}
@@ -327,9 +342,9 @@ def test_a_topic_s_clarifications_tell_whose_word_each_is_and_never_who():
     note = Keeper(current).clarifications("i-1")
     assert note == (
         "# Aclaraciones en los comentarios de Classroom\n\n"
-        "- 07/12/2026 · El profesor dice: Entra la página \\[40\\](http://x).\n"
-        "- 08/12/2026 · Un compañero dice: Entra la página \\[40\\](http://x). Classroom no lo confirma.\n"
-        "- 08/12/2026 · El alumno dice: Entra la página \\[40\\](http://x). Classroom no lo confirma.\n"
+        "- 07/12/2026 · El profesor dice: Entra la página [40](http://x).\n"
+        "- 08/12/2026 · Un compañero dice: Entra la página [40](http://x). Classroom no lo confirma.\n"
+        "- 08/12/2026 · El alumno dice: Entra la página [40](http://x). Classroom no lo confirma.\n"
     )
     for secret in (*INITIALS.values(), *PERSON.values()):
         assert secret not in note
@@ -338,6 +353,15 @@ def test_a_topic_s_clarifications_tell_whose_word_each_is_and_never_who():
 def test_a_private_comment_never_reaches_a_topic_s_clarifications():
     current = world(row("k1", "teacher", "Corrige el 3."), kind="private")
     run(current, Fake(fact(sentence="Hay que corregir el ejercicio 3")))
+    assert Keeper(current).clarifications("i-1") is None
+
+
+def test_a_comment_read_once_as_a_class_one_by_mistake_is_private_for_good():
+    current = world(row("k1", "teacher", "Corrige el 3."))
+    run(current, Fake(fact()))
+    merge(current, row("k1", "teacher", "Corrige el 3."), kind="private")
+    assert Keeper(current).clarifications("i-1") is None
+    merge(current, row("k1", "teacher", "Corrige el 3."))
     assert Keeper(current).clarifications("i-1") is None
 
 

@@ -80,6 +80,8 @@ FAMILY_FACING: dict[str, str] = {
     "alfabeta.notes.run._write_lines": "names of the files alfabeta writes for the family",
     "alfabeta.notes.transcribe.INSTRUCTIONS": "the transcription written for the family",
     "alfabeta.notes.transcribe.UNREADABLE": "the transcription written for the family",
+    "alfabeta.placement.CLARIFICATIONS_FILE": "names of the files alfabeta writes for the family",
+    "alfabeta.placement.CLARIFICATIONS_SUFFIX": "names of the files alfabeta writes for the family",
     "alfabeta.placement.Placer": "names of the files alfabeta writes for the family",
     "alfabeta.replicas.NOT_ARRIVED": "«no traído» in the family's enlaces.md",
     "alfabeta.replicas._GRADING_STATES": "the correction note in the family's folder",

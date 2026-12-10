@@ -30,7 +30,7 @@ Topic folder: `<storage.base>/<school_year>/<subject>/<YYYYMMDD> - Tema NN[X] - 
 subtopic's letter, spec 002 FR-043), found by `*Tema NN - *` or `*Tema NNX - *` whatever its date, holding only folders: `notes/` (the student's class notes),
 `classroom/` (the teacher's material; its `comentarios.md` and «… - comentarios.md» files are Classroom
 comments, never material: a teacher's comment is the school's word, a classmate's or the student's is
-only a notice to check, spec 011 FR-009; its `aclaraciones.md` and «… - aclaraciones.md» files hold what
+only a notice to check, spec 011 FR-009; its `aclaraciones de los comentarios.md` and «… - aclaraciones de los comentarios.md» files hold what
 the class comments say, each line with whose word it is, and go into the notebook), `sciencebits/` (the textbook), `notebook/` (everything this
 skill generates) and `exam/` (the sheets for the day before an exam). Nothing goes at its root. A
 book read for the subject (FR-048) takes `<YYYYMMDD> - Irakurketa - <title>/`; its `notes/` holds

@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import datetime as dt
 import hashlib
-import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
@@ -44,7 +43,6 @@ _SAYS = {TEACHER: "El profesor dice", STUDENT: "El alumno dice"}
 _A_CLASSMATE_SAYS = "Un compañero dice"
 NOT_CONFIRMED = "Classroom no lo confirma."
 _CLARIFICATIONS_HEADING = "# Aclaraciones en los comentarios de Classroom"
-_MARKDOWN = re.compile(r"([\\`*_\[\]<>#|])")
 
 
 @dataclass
@@ -131,9 +129,8 @@ def day_of(record: Mapping[str, Any]) -> dt.date:
 
 
 def told(record: Mapping[str, Any], fact: Mapping[str, Any]) -> str:
-    """A fact as its author's word, by role alone; its Markdown escaped, for the comment is untrusted."""
-    sentence = _MARKDOWN.sub(r"\\\1", str(fact["sentence"]))
-    return f"{_SAYS.get(str(record['role']), _A_CLASSMATE_SAYS)}: {sentence}"
+    """A fact as its author's word, by role alone."""
+    return f"{_SAYS.get(str(record['role']), _A_CLASSMATE_SAYS)}: {fact['sentence']}"
 
 
 def facts_of(record: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -292,6 +289,8 @@ class Keeper:
             record["interpreted"] = None  # read beside others' words, it can announce no exam (FR-009)
         record["role"], record["label"] = who, label
         record["withdrawn"] = None  # shown again
+        if kind == PRIVATE:
+            record["kind"] = PRIVATE  # read once as a class comment by mistake: private it is, for good
         versions = cast("list[dict[str, Any]]", record["versions"])
         if versions[-1]["text"] != text:
             versions.append({"text": text, "seen": today.isoformat()})
