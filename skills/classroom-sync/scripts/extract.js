@@ -69,7 +69,6 @@
   const COMMENT_TEXT = "div.IMeGIf";
   // The Google bar's account link: «Cuenta de Google: <name>\n(<address>)».
   const ACCOUNT_LABEL = /^Cuenta de Google:\s*([^(]*?)\s*\(/s;
-  const ANNOUNCEMENT_AUTHOR = /^Publicado por (.+)$/;
 
   const clean = (text) => (text || "").replace(/\s+/g, " ").trim();
 
@@ -380,11 +379,6 @@
     return first && first !== dateEl ? clean(first.textContent) : null;
   }
 
-  function announcementAuthor(post) {
-    const m = ANNOUNCEMENT_AUTHOR.exec(clean(post.querySelector("h2") && post.querySelector("h2").textContent));
-    return m ? m[1] : null;
-  }
-
   function initials(name) {
     return name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").split(/\s+/).filter(Boolean)
       .map((w) => [...w][0].toUpperCase()).join(""); // by code point: never half of a surrogate pair
@@ -495,6 +489,10 @@
       listing = readClasswork(classwork.doc);
     }
     const items = [];
+    // The class's teachers: who authored its classwork, which no student can (an announcement, one may).
+    // Known only once every item is read, so the threads are sealed at the end.
+    const teachers = new Set();
+    const unsealed = [];
     let complete = true;
     for (const row of listing.items) {
       const route = DETAIL_ROUTE[row.type];
@@ -511,9 +509,10 @@
       const id = page.path.split("/")[6]; // /u/<n>/c/<class>/<a|m|mc>/<item>/details
       if (!id) { complete = false; continue; }
       const detail = readDetail(page.doc);
-      let author = null;
-      try { author = itemAuthor(page.doc); } catch (_) { author = null; }
-      if (reading) detail.comments = await comments(raw(page.doc.body, page.doc), new Set(author ? [author] : []));
+      if (reading) {
+        try { const author = itemAuthor(page.doc); if (author) teachers.add(author); } catch (_) { /* one author less */ }
+        unsealed.push([detail, raw(page.doc.body, page.doc)]);
+      }
       items.push({ id, topic: row.topic, type: row.type, title: row.title, listing_date_text: row.listing_date_text, detail });
     }
     let streamPage = null;
@@ -530,14 +529,12 @@
     const stream = streamPage ? readStream(streamPage.doc) : [];
     if (streamPage && reading) {
       let posts = new Map();
-      let authors = new Set();
       try {
         posts = new Map([...streamPage.doc.querySelectorAll("[data-stream-item-id]")].map((p) => [p.getAttribute("data-stream-item-id"), p]).reverse());
-        authors = new Set([...posts.values()].map(announcementAuthor).filter(Boolean));
       } catch (_) { /* every post's comments stay unread */ }
-      const got = stream.map((post) => (posts.has(post.id) ? raw(posts.get(post.id), streamPage.doc) : null));
-      for (const [i, post] of stream.entries()) post.comments = await comments(got[i], authors);
+      for (const post of stream) unsealed.push([post, posts.has(post.id) ? raw(posts.get(post.id), streamPage.doc) : null]);
     }
+    for (const [holder, got] of unsealed) holder.comments = await comments(got, teachers);
     const capture = {
       version: VERSION, type: "class", run, captured_at: now().toISOString(), complete,
       class: { id: classId, title: title || "" }, topics: listing.topics, items, stream,

@@ -190,7 +190,7 @@ initials.
   and «Classroom no lo confirma»; it MUST NOT create an exam or change a date, whatever the model answers. So a call
   whose answer may become an exam MUST carry no comment but the teacher's (plan D7).
 - **FR-010**: A comment that has been interpreted MUST NOT be sent again unless its text changes, or its author turns
-  out to be a teacher or not to be one. A failed interpretation MUST leave the comment pending for the next read and
+  out to be a teacher. A failed interpretation MUST leave the comment pending for the next read and
   stop nothing else.
 
 **Linking**

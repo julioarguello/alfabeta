@@ -33,7 +33,7 @@ from alfabeta.comments import (
 )
 from alfabeta.decisions import Proposal
 from alfabeta.google.transport import TransportError
-from alfabeta.model import DecisionType
+from alfabeta.model import DecisionType, ItemType
 from alfabeta.notes.transcribe import API, API_VERSION, budget_refused, claude_key_name
 
 if TYPE_CHECKING:
@@ -45,7 +45,8 @@ if TYPE_CHECKING:
 
 MAX_CALLS = 40
 MAX_SECONDS = 300.0
-TIMEOUT_SECONDS = 60.0
+MAX_COMMENTS = 10  # in one call
+TIMEOUT_SECONDS = 120.0
 MAX_TOKENS = 8000
 EFFORT = "medium"
 SENTENCE_CHARS = 200
@@ -229,7 +230,8 @@ def checked_date(text: str, said: dt.date | None, school_year: str) -> str | Non
 
 def one_line(text: str) -> str:
     """A fact's sentence as one line of at most 200 characters, with a full stop."""
-    line = " ".join(text.split())
+    # Half a surrogate pair is JSON, but no file can hold it.
+    line = " ".join(text.encode(errors="ignore").decode().split())
     if len(line) > SENTENCE_CHARS:
         line = line[: SENTENCE_CHARS - 1].rstrip() + "…"
     return line if line.endswith((".", "!", "?", "…")) else f"{line}."
@@ -266,7 +268,7 @@ class Outcome:
 
 @dataclass(frozen=True)
 class _Call:
-    """The comments one call carries: of one item, all the teacher's or none."""
+    """The comments one call carries: of one item, all the teacher's or none; one that failed goes alone."""
 
     item: str
     teacher: bool
@@ -303,13 +305,25 @@ class Pass:
         return sorted(waiting, key=lambda cid: (int(self._comments[cid].get("attempts", 0)), cid))
 
     def _calls(self) -> list[_Call]:
-        """The pending comments, by item and by whether a teacher wrote them (never both in one call)."""
-        calls: dict[tuple[str, bool], _Call] = {}
+        """The pending comments, by item and by whether a teacher wrote them (never both in one call).
+
+        A comment whose call failed goes alone and last, so it costs no other comment its turn.
+        """
+        fresh: dict[tuple[str, bool], list[str]] = {}
+        failed: list[_Call] = []
         for cid in self.pending():
             record = self._comments[cid]
-            key = (str(record["item"]), record["role"] == TEACHER)
-            calls.setdefault(key, _Call(*key)).ids.append(cid)
-        return list(calls.values())
+            item, teacher = str(record["item"]), record["role"] == TEACHER
+            if record.get("attempts"):
+                failed.append(_Call(item, teacher, [cid]))
+            else:
+                fresh.setdefault((item, teacher), []).append(cid)
+        calls = [
+            _Call(item, teacher, ids[i : i + MAX_COMMENTS])
+            for (item, teacher), ids in fresh.items()
+            for i in range(0, len(ids), MAX_COMMENTS)
+        ]
+        return calls + failed
 
     def payload(self, ids: list[str]) -> dict[str, Any]:
         """What one call sends: the item's context and each comment's number, role, date and text."""
@@ -330,7 +344,8 @@ class Pass:
             "subject": self._links[str(item["class_id"])].folder,
             "post": {
                 "kind": item["type"],
-                "title": item["title"],
+                # An announcement's title is its own first line, which a student may have written.
+                "title": "" if item["type"] == str(ItemType.ANNOUNCEMENT) else item["title"],
                 "topic": item.get("topic_title") or "",
                 "posted": item["posted_at"],
                 "due": item.get("due_at") or "",
@@ -367,17 +382,23 @@ class Pass:
                 outcome.tokens_out += answer.tokens_out
                 if answer.ends is not None:
                     outcome.ended = answer.ends
+                    if answer.ends == UNREACHABLE:  # perhaps its own fault: it goes last next time
+                        self._missed(call.ids)
                     break
                 self._keep(call, answer, today, outcome)
         outcome.waiting = len(self.pending())
         return outcome
+
+    def _missed(self, ids: list[str]) -> None:
+        for cid in ids:
+            self._comments[cid]["attempts"] = int(self._comments[cid].get("attempts", 0)) + 1
 
     def _keep(self, call: _Call, answer: Answer, today: dt.date, outcome: Outcome) -> None:
         for number, cid in enumerate(call.ids, start=1):
             record = self._comments[cid]
             facts = None if answer.facts is None else answer.facts.get(number)
             if facts is None:  # no answer, or none for this comment
-                record["attempts"] = int(record.get("attempts", 0)) + 1
+                self._missed([cid])
                 outcome.failed += 1
                 continue
             said = said_on(record)
@@ -389,7 +410,7 @@ class Pass:
                     "sentence": one_line(f["sentence"]),
                 }
                 for f in facts
-                if f["sentence"].strip()
+                if one_line(f["sentence"]) != "."
             ]
             record["interpreted"] = {
                 "hash": text_hash(record),

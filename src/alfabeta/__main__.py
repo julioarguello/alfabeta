@@ -542,11 +542,11 @@ def _interpret(
     only that it did.
     """
     outcome = interpret.Outcome()
-    before = json.dumps(current)
+    work = json.loads(json.dumps(current))  # `current` changes only with what reached the disk
     today = decisions.today()
     # Any failure at all, the key's and the network's included: a comment can wait, the material cannot.
     try:
-        reading = interpret.Pass(current, links, cfg.school_year)
+        reading = interpret.Pass(work, links, cfg.school_year)
         try:
             if reading.pending():
                 transport = UrllibTransport(timeout=interpret.TIMEOUT_SECONDS)
@@ -556,8 +556,9 @@ def _interpret(
             outcome.waiting = len(reading.pending())
             if store.propose(reading.proposals(today), today)[0]:
                 store.save()
-            if json.dumps(current) != before:
-                store_log.save(current)
+            if work != current:
+                store_log.save(work)
+                current.update(work)
     except Exception as err:
         outcome.ended = type(err).__name__
     return outcome

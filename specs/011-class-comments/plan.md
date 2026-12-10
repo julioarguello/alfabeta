@@ -51,8 +51,8 @@ taken only once its comments have stopped painting.
 - `person`: HMAC-SHA256 of the name, in NFC with spaces collapsed, under the student's key, in hex;
 - `is_student`: the row's menu has a `[role=menuitem]` whose text is «Eliminar», and the name equals the account name
   in the Google bar's «Cuenta de Google: <name> (<address>)» label. `null` when the two disagree (research D3);
-- `is_author`: the name equals the author shown in the item's header, or the author of any announcement on the same
-  stream page.
+- `is_author`: the name is the author of some classwork of the class, which its items' headers show: a teacher
+  (research D3). So a class's threads are sealed once all its items are read.
 
 The hasher is injected like `load`, `sleep` and `now`; in the page it is `crypto.subtle`. With no key, or with any
 error in the comment step, the item or post carries `comments: null`, meaning not read. The material is returned as
@@ -145,16 +145,18 @@ the same read shows what it found. The module is `src/alfabeta/interpret.py`.
   on the teacher. The calls go to the Messages API through spec 004's `HttpTransport`, with the key
   `claude set-key` stores and the model of `notes.model`: no new dependency, key or setting. The answer is a JSON
   schema (`output_config.format`), effort `medium`.
-- **What is sent**: the subject's folder name; the item's title, kind, posted and due dates and topic; and the
+- **What is sent**: the subject's folder name; the item's title (none for an announcement, whose title is its own
+  first line and may be a student's), kind, posted and due dates and topic; and the
   pending comments only, each with a number, its role as a word, its date with the weekday and its text. Never
   initials, hashes, Classroom ids or links, nor a comment already interpreted.
 - **What comes back**, per comment: zero or more facts, each `exam` or `notice`, with its date (`YYYY-MM-DD` or
   `YYYY-MM-DDTHH:MM`) or none, whether it moves a date already set, and one Spanish sentence.
 - **Failure**: no key, no network, a refusal, a spend limit or an answer that does not fit leave those comments
   pending and stop nothing else. A spend limit, a missing or refused key, or an API that does not answer ends the
-  pass; any other failure costs only its call, and its comments go last in the next pass. A pass makes at most 40
-  calls and starts none after 5 minutes. A cloud run, which holds no comments, makes none.
-- **Again** only when the comment's text changes, or when its author turns out to be, or not to be, a teacher.
+  pass; any other failure costs only its call. A comment whose call failed goes alone, and last, in the next pass. A
+  call carries at most 10 comments; a pass makes at most 40 calls and starts none after 5 minutes. A cloud run, which
+  holds no comments, makes none. What a pass read reaches the agenda only once the state that holds it is saved.
+- **Again** only when the comment's text changes, or when its author turns out to be a teacher.
 
 ### D8 — What a fact becomes: decided in code (FR-008, FR-009)
 
@@ -176,7 +178,8 @@ the same read shows what it found. The module is `src/alfabeta/interpret.py`.
 - **A date** the answer gives must be a real one, not before the comment and inside the school year; otherwise
   the fact has none.
 - **A moved date**: when the answer says so and Classroom shows another due date, the notice adds «Classroom
-  muestra <date>». A moved exam adds a notice asking the family to check the one already in the agenda.
+  muestra <date>». A moved exam, or one whose day differs from the decision in force, adds a notice asking the family
+  to check the one already in the agenda.
 - **The sentence** is the model's and the comment is untrusted: it is cut to one line of 200 characters, its
   Markdown is escaped, and the role's words around it are the code's.
 

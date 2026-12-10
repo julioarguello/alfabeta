@@ -66,8 +66,11 @@ student's data folder. The initials come from the same name, read in memory in t
 - the student: the row's menu offers «Eliminar», and the shown name equals the signed-in account's name in the Google
   bar. If the two disagree, the read records the row as unclassified and says so in its log;
 - in a private thread, anyone else is the teacher, since only the student and the item's teachers see it;
-- in a class thread, anyone else is a teacher when the same page shows them as the author of the item or of a stream
-  post, else `classmate`.
+- in a class thread, anyone else is a teacher when the read shows them as the author of some classwork of that class
+  (an assignment, a material or a question), else `classmate`. Amended 2026-12-10: it was the author of the item or of
+  any stream post of the page, but Classroom lets a class's students post announcements, and an announcement's author
+  could then announce an exam (FR-009). No student can author classwork. It no longer matters either that one item's
+  header is not read.
 
 **Why:**
 
@@ -81,8 +84,9 @@ student's data folder. The initials come from the same name, read in memory in t
 - `data-user-id`, which is the viewer's (D2);
 - judging the role from the comment's text or with a model (FR-004).
 
-**Not measured:** a teacher who comments in a class thread without being the author of anything on that page would be
-`classmate`. FR-004's own default accepts that; a classmate's comment is only a notice and never changes a date.
+**Not measured:** a teacher who comments in a class thread without having authored any classwork of the class would be
+`classmate`. FR-004's own default accepts that; a classmate's comment is only a notice and never changes a date. On the
+one stream saved (2026-12-04) the student is shown no box to post, which says nothing of the other classes.
 
 ### D4 — The date is kept as shown, and as an instant only when it can be dated (FR-001)
 
@@ -114,4 +118,4 @@ still match; the student gets no initials. It changes nothing.
 
 ## What R1 leaves open
 
-- A teacher's comment in a class thread on a page where they authored nothing (D3).
+- A teacher's comment in a class whose classwork they did not author (D3).

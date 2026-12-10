@@ -322,6 +322,79 @@ def test_a_pass_stops_after_its_time():
     assert (outcome.calls, outcome.ended, outcome.waiting) == (1, "out_of_time", 1)
 
 
+def test_a_call_that_always_times_out_lets_the_others_through_the_next_time():
+    current = world(row("k1", "teacher", "a"), row("k2", "mate", "b"))
+
+    class Slow(Fake):
+        def read(self, payload: Any) -> interpret.Answer:
+            self.sent.append(dict(payload))
+            if payload["comments"][0]["text"] == "a":
+                return interpret.Answer(ends="unreachable")
+            return interpret.Answer(facts={1: []})
+
+    model = Slow()
+    assert run(current, model).waiting == 2
+    assert run(current, model).waiting == 1
+    assert [s["comments"][0]["text"] for s in model.sent] == ["a", "b", "a"]
+
+
+def test_a_comment_that_fails_goes_alone_and_takes_no_other_with_it():
+    current = world(row("k1", "teacher", "mal"))
+
+    class Refuses(Fake):
+        def read(self, payload: Any) -> interpret.Answer:
+            if any(c["text"] == "mal" for c in payload["comments"]):
+                return interpret.Answer()
+            return super().read(payload)
+
+    model = Refuses(fact("exam", "2026-12-17"))
+    run(current, model)
+    merge(current, row("k1", "teacher", "mal"), row("k2", "teacher", "El examen es el 17."))
+    outcome = run(current, model)
+    assert (outcome.interpreted, outcome.failed, outcome.exams) == (1, 1, 1)
+
+
+def test_a_call_carries_at_most_ten_comments():
+    current = world(*(row(f"k{n:02}", "teacher", f"texto {n}") for n in range(23)))
+    model = Fake()
+    assert run(current, model).interpreted == 23
+    assert [len(s["comments"]) for s in model.sent] == [10, 10, 3]
+
+
+def test_an_announcement_s_first_line_is_not_sent_as_its_title():
+    """A student may write one where the class lets them: their words never join the teacher's call."""
+    current = world(row("k1", "teacher", "Vale."))
+    current["items"]["i-1"] |= {"type": "announcement", "title": "El examen es mañana"}
+    model = Fake()
+    run(current, model)
+    assert "mañana" not in json.dumps(model.sent, ensure_ascii=False) and model.sent[0]["post"]["title"] == ""
+
+
+def test_a_teacher_one_read_takes_for_a_classmate_gets_their_exam_back_without_another_call():
+    current = world(row("k1", "teacher", "El examen es el 17."))
+    model = Fake(fact("exam", "2026-12-17"))
+    run(current, model)
+    found = propose(current)
+    merge(current, row("k1", "teacher", "El examen es el 17.", is_author=False))
+    assert not any(e.detected for e in agenda(current, found).entries())
+    merge(current, row("k1", "teacher", "El examen es el 17."))
+    assert run(current, model).calls == 0
+    assert any(e.detected for e in agenda(current, found).entries())
+
+
+def test_an_edited_date_the_family_s_correction_hides_is_at_least_a_notice():
+    current = world(row("k1", "teacher", "El examen es el 17."))
+    run(current, Fake(fact("exam", "2026-12-17")))
+    [found] = propose(current)
+    quiz = Decision(
+        DecisionType.EXAM_CORRECTION, found.origin, {"category": "quiz"}, "f", DecisionState.CONFIRMED, TODAY
+    )
+    merge(current, row("k1", "teacher", "El examen es el 21."))
+    run(current, Fake(fact("exam", "2026-12-21", "El examen es el 21")))
+    [notice] = agenda(current, [found, quiz]).comment_notices()
+    assert "El profesor dice: El examen es el 21." in notice
+
+
 # The notices (plan D9).
 
 
@@ -470,6 +543,29 @@ def test_the_state_and_the_exam_are_saved_and_the_decisions_hold_no_words(
         assert words not in written
     again = inside(tmp_path, monkeypatch, current, model)
     assert again.calls == 0 and (tmp_path / "decisions.json").read_text() == written
+
+
+def test_what_no_file_can_hold_reaches_none(tmp_path: Any, monkeypatch: pytest.MonkeyPatch):
+    current = world(row("k1", "teacher", "a"), row("k2", "teacher", "b"))
+    outcome = inside(
+        tmp_path, monkeypatch, current, Fake(fact(sentence="Traed \ud83d el libro"), fact(sentence="\ud83d"))
+    )
+    assert outcome.ended is None and state.StateStore(tmp_path).load() == current
+    agenda(current).to_markdown().encode()
+
+
+def test_a_state_that_cannot_be_saved_changes_nothing_the_apply_goes_on_with(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+):
+    current = world(row("k1", "teacher", "a"))
+    before = json.dumps(current)
+
+    def full(*_: Any) -> bool:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(state.StateStore, "save", full)
+    assert inside(tmp_path, monkeypatch, current, Fake(fact())).ended == "OSError"
+    assert json.dumps(current) == before
 
 
 @pytest.mark.parametrize("failure", [OSError("no security"), RuntimeError("k1"), KeyError("k1")])

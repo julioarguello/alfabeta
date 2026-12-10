@@ -332,6 +332,11 @@ class AgendaBuilder:
         the agenda is written (FR-020).
         """
         items = self._items()
+        proposed = {
+            (comment, d.target.get("date"))
+            for d in self.decisions
+            if d.type == DecisionType.DETECTED_EXAM and (comment := classroom_comments.exam_comment(d.origin))
+        }
         found: list[tuple[dt.date, str, int, str]] = []
         for cid, record in self._comments.items():
             source = items.get(str(record["item"]))
@@ -341,7 +346,8 @@ class AgendaBuilder:
             first_seen = dt.date.fromisoformat(str(record["versions"][0]["seen"]))
             said = classroom_comments.said_on(record) or first_seen
             for k, fact in enumerate(classroom_comments.facts_of(record)):
-                text = self._said(record, fact, item)
+                listed = ((item.id, cid), fact["date"]) in proposed
+                text = self._said(record, fact, item, listed=listed)
                 until = _exam_date(fact["date"]) or said + dt.timedelta(days=NOTICE_DAYS)
                 if text is None or later_than(self.captured.get(item.class_id), until):
                     continue
@@ -351,12 +357,12 @@ class AgendaBuilder:
                 found.append((said, cid, k, line))
         return [line for *_, line in sorted(found, key=lambda f: (-f[0].toordinal(), f[1], f[2]))]
 
-    def _said(self, record: Mapping[str, Any], fact: Mapping[str, Any], item: Item) -> str | None:
-        """A fact as the notice says it, or None when the agenda already shows it as a detected exam."""
+    def _said(self, record: Mapping[str, Any], fact: Mapping[str, Any], item: Item, *, listed: bool) -> str | None:
+        """A fact as the notice says it, or None when it is a detected exam the family has before it (`listed`)."""
         sentence = _MARKDOWN.sub(r"\\\1", str(fact["sentence"]))
         role = str(record["role"])
         if classroom_comments.is_exam(record, fact):
-            return f"{_SAYS[role]}: {sentence} {_CHECK_MOVED}" if fact["moved"] else None
+            return f"{_SAYS[role]}: {sentence} {_CHECK_MOVED}" if fact["moved"] or not listed else None
         parts = [f"{_SAYS.get(role, _A_CLASSMATE_SAYS)}: {sentence}"]
         date = _exam_date(fact["date"])
         if fact["moved"] and date is not None and item.due_at is not None:

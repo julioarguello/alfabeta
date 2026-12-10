@@ -269,8 +269,9 @@ class Keeper:
             }
             counts.new += 1
             return
-        if (record["role"] == TEACHER) != (who == TEACHER):
-            record["interpreted"] = None  # whose word it is decides what it may become (FR-009)
+        done = cast("dict[str, Any] | None", record["interpreted"])
+        if who == TEACHER and done is not None and not done.get("by_teacher"):
+            record["interpreted"] = None  # read beside others' words, it can announce no exam (FR-009)
         record["role"], record["label"] = who, label
         record["withdrawn"] = None  # shown again
         versions = cast("list[dict[str, Any]]", record["versions"])
