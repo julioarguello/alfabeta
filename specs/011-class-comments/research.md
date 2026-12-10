@@ -108,7 +108,10 @@ that every name comes out with no U+FFFD.
 probe saved the page or at how that name is encoded, and only a live read tells them apart. A damaged name would give
 the wrong initials and a hash of the wrong name.
 
+**Measured 2026-12-10**, on the first read with comments: the live page holds it too (`damaged_names` 6, one per class
+the name shows in). On the saved pages it is only the student's own name, damaged alike in the Google bar, so the two
+still match; the student gets no initials. It changes nothing.
+
 ## What R1 leaves open
 
-- Whether the U+FFFD comes from the probe's saving or from the page itself (D5, slice 3).
 - A teacher's comment in a class thread on a page where they authored nothing (D3).

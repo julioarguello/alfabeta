@@ -20,12 +20,14 @@ from __future__ import annotations
 import datetime as dt
 import json
 import posixpath
+import re
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any, cast
 
 from alfabeta import capture
+from alfabeta import comments as classroom_comments
 from alfabeta.classification import text_hash
 from alfabeta.dates import MADRID
 from alfabeta.model import (
@@ -76,6 +78,19 @@ STATUS_NAMES = {
     ItemStatus.MISSING_PER_TEACHER: "falta según el profesor",
 }
 DETECTED = "detectado"
+# A teacher's comment an exam was read in, and the notices read in any comment (spec 011 plan D8, D9).
+BY_COMMENT = "según un comentario del profesor"
+_SAYS = {
+    classroom_comments.TEACHER: "El profesor dice",
+    classroom_comments.STUDENT: "El alumno dice",
+}
+_A_CLASSMATE_SAYS = "Un compañero dice"
+_NOT_CONFIRMED = "Classroom no lo confirma."
+_CHECK_MOVED = "Comprobad si sustituye a otro examen de la agenda."
+_CLASSROOM_SHOWS = "Classroom muestra"
+# How long a comment's notice with no date of its own stays, from the day of the comment.
+NOTICE_DAYS = 21
+_MARKDOWN = re.compile(r"([\\`*_\[\]<>#|])")
 CORRECTED = "corregido"
 NO_DATE = "sin fecha"
 OPEN_WITH = "Los enlaces de Classroom se abren con la cuenta del colegio."
@@ -164,6 +179,23 @@ def _order(entry: AgendaEntry) -> tuple[int, bool, float, str, str, str]:
     return (_LISTS.index(entry.list), entry.date is None, moment, entry.subject, entry.title, entry.item)
 
 
+def _once(entries: list[AgendaEntry]) -> list[AgendaEntry]:
+    """The entries without an exam a comment repeats: the subject already has one that day (spec 011 plan D8).
+
+    One the family corrected always stays: it is their word.
+    """
+    taken: set[tuple[str, str]] = set()
+    kept: list[AgendaEntry] = []
+    for entry in sorted(entries, key=lambda e: (e.by_comment, e.item)):
+        if entry.category == AgendaCategory.EXAM and entry.date is not None:
+            key = (entry.subject, entry.date.isoformat()[:10])
+            if entry.by_comment and not entry.corrected and key in taken:
+                continue
+            taken.add(key)
+        kept.append(entry)
+    return kept
+
+
 def capture_instants(captures: Mapping[str, Mapping[str, Any]]) -> dict[str, dt.datetime]:
     """Class id → the instant of its newest capture, from `plan.latest_captures`."""
     return {key: capture.captured_at(dict(data)) for key, data in captures.items() if data.get("type") == "class"}
@@ -200,7 +232,7 @@ class AgendaBuilder:
         replicas = cast("Mapping[str, Any]", self.state.get("replicas", {}))
         found = [self._entry(item, subject, replicas) for item, subject in items.values()]
         found += self._detected(items, replicas)
-        return sorted(found, key=_order)
+        return sorted(_once(found), key=_order)
 
     def _entry(self, item: Item, subject: Subject, replicas: Mapping[str, Any]) -> AgendaEntry:
         """A Classroom item's own entry, in its list per the table of FR-020c."""
@@ -241,12 +273,21 @@ class AgendaBuilder:
         for decision in self.decisions:
             if decision.type != DecisionType.DETECTED_EXAM or not decision.counts:
                 continue
-            source = items.get(decision.origin.split("#exam-", 1)[0])
+            announced = classroom_comments.exam_comment(decision.origin)
+            source = items.get(announced[0] if announced else decision.origin.split("#exam-", 1)[0])
             if source is None:  # withdrawn, of a class not linked, or not applied yet
                 continue
             item, subject = source
             correction = corrections.get(decision.origin)
-            if correction is None and decision.origin_hash != text_hash(item):
+            comment = self._comments.get(announced[1]) if announced else None
+            if announced is not None:
+                # Spec 011 FR-009: only a teacher's comment Classroom still shows, whatever proposed it.
+                if comment is None or comment["withdrawn"] or comment["role"] != classroom_comments.TEACHER:
+                    continue
+                current = classroom_comments.text_hash(comment)
+            else:
+                current = text_hash(item)
+            if correction is None and decision.origin_hash != current:
                 continue  # taken on a text the teacher has since changed: the candidate is pending again
             target = {**decision.target, **(correction.target if correction else {})}
             if target.get("discarded") == "true":
@@ -273,9 +314,58 @@ class AgendaBuilder:
                     origin=item.id,
                     corrected=correction is not None,
                     folder=_folder(item.id, replicas),
+                    comment_on=classroom_comments.said_on(comment) if comment is not None else None,
+                    by_comment=comment is not None,
                 )
             )
         return found
+
+    @property
+    def _comments(self) -> Mapping[str, dict[str, Any]]:
+        return cast("Mapping[str, dict[str, Any]]", self.state.get("comments", {}))
+
+    def comment_notices(self) -> list[str]:
+        """What the comments say that no entry shows, newest first (spec 011 FR-008, FR-009).
+
+        A line leaves once its comment is withdrawn or edited, or once its class has a capture later than
+        the date it speaks of or, with none, than three weeks after the comment: never because of the day
+        the agenda is written (FR-020).
+        """
+        items = self._items()
+        found: list[tuple[dt.date, str, int, str]] = []
+        for cid, record in self._comments.items():
+            source = items.get(str(record["item"]))
+            if source is None or record["withdrawn"]:
+                continue
+            item, subject = source
+            first_seen = dt.date.fromisoformat(str(record["versions"][0]["seen"]))
+            said = classroom_comments.said_on(record) or first_seen
+            for k, fact in enumerate(classroom_comments.facts_of(record)):
+                text = self._said(record, fact, item)
+                until = _exam_date(fact["date"]) or said + dt.timedelta(days=NOTICE_DAYS)
+                if text is None or later_than(self.captured.get(item.class_id), until):
+                    continue
+                title = " ".join(item.title.split())
+                link = f"[Classroom]({classroom_link(item)})"
+                line = " · ".join(("**Comentario**", shown(said), subject.folder, text, title, link))
+                found.append((said, cid, k, line))
+        return [line for *_, line in sorted(found, key=lambda f: (-f[0].toordinal(), f[1], f[2]))]
+
+    def _said(self, record: Mapping[str, Any], fact: Mapping[str, Any], item: Item) -> str | None:
+        """A fact as the notice says it, or None when the agenda already shows it as a detected exam."""
+        sentence = _MARKDOWN.sub(r"\\\1", str(fact["sentence"]))
+        role = str(record["role"])
+        if classroom_comments.is_exam(record, fact):
+            return f"{_SAYS[role]}: {sentence} {_CHECK_MOVED}" if fact["moved"] else None
+        parts = [f"{_SAYS.get(role, _A_CLASSMATE_SAYS)}: {sentence}"]
+        date = _exam_date(fact["date"])
+        if fact["moved"] and date is not None and item.due_at is not None:
+            due = item.due_at.astimezone(MADRID).date() if isinstance(item.due_at, dt.datetime) else item.due_at
+            if (date.date() if isinstance(date, dt.datetime) else date) != due:
+                parts.append(f"{_CLASSROOM_SHOWS} {shown(item.due_at)}.")
+        if role != classroom_comments.TEACHER:
+            parts.append(_NOT_CONFIRMED)
+        return " ".join(parts)
 
     def counts(self) -> Counter[AgendaList]:
         """How many entries each list holds."""
@@ -291,7 +381,7 @@ class AgendaBuilder:
         """`agenda.md`: «Pendiente», «Hecho» and «Publicado», in Spanish."""
         found = self.entries() if entries is None else entries
         lines = [f"# Agenda {self.school_year}", ""]
-        for notice in self.notices:
+        for notice in (*self.notices, *self.comment_notices()):
             lines += [notice, ""]
         lines.append(OPEN_WITH)
         for listed in _LISTS:
@@ -307,6 +397,8 @@ class AgendaBuilder:
             parts.append(STATUS_NAMES[entry.status])
         if entry.detected:
             parts.append(DETECTED)
+        if entry.by_comment:
+            parts.append(f"{BY_COMMENT} del {shown(entry.comment_on)}" if entry.comment_on else BY_COMMENT)
         if entry.corrected:
             parts.append(CORRECTED)
         parts.append(f"[Classroom]({entry.classroom_link})")

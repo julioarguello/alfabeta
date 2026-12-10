@@ -117,6 +117,10 @@ def test_no_text_initials_or_hash_reaches_the_log_or_the_printed_lines(box: Box)
         "damaged_names": 0,
         "unfiled": 0,
     }
+    # The sandbox's student has no Claude key: nothing is sent, and the comments wait (spec 011 FR-010).
+    waiting = line["interpretation"]
+    assert (waiting["calls"], waiting["waiting"]) == (0, 4) and waiting["ended"]
+    assert "comments waiting to be interpreted: 4" in summary
     printed = json.dumps(result, ensure_ascii=False) + summary + (box.data / "log.jsonl").read_text()
     for secret in (*TEXTS, "PIN", "CFU", "AEP", *PERSON.values()):
         assert secret not in printed, secret

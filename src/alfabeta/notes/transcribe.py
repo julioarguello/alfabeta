@@ -76,7 +76,7 @@ class Answerer(Protocol):
         ...
 
 
-def _budget_refused(status: int, error: dict[str, Any], headers: dict[str, str]) -> bool:
+def budget_refused(status: int, error: dict[str, Any], headers: dict[str, str]) -> bool:
     """A credit or spend-limit refusal (research R5): waits for a day, not a retry.
 
     Documented: 402 `billing_error`; 400 `invalid_request_error` for an organization or workspace spend
@@ -143,7 +143,7 @@ class ClaudeTranscriber:
         data = cast("dict[str, Any]", json.loads(resp.body)) if resp.body else {}
         if resp.status >= 400:
             error = cast("dict[str, Any]", data.get("error", {}))
-            refused = _budget_refused(resp.status, error, resp.headers)
+            refused = budget_refused(resp.status, error, resp.headers)
             return Transcription(PhotoState.BUDGET_WAIT if refused else PhotoState.FAILED)
         raw_usage = cast("dict[str, int]", data.get("usage", {}))
         usage = Usage(int(raw_usage.get("input_tokens", 0)), int(raw_usage.get("output_tokens", 0)))
