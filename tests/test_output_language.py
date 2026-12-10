@@ -88,6 +88,8 @@ FAMILY_FACING: dict[str, str] = {
     "alfabeta.comments._KIND_HEADINGS": "the headings of the family's comments file (spec 011)",
     "alfabeta.comments._ROLE_WORDS": "the roles in the family's comments file (spec 011)",
     "alfabeta.comments._NO_TEXT": "an empty comment in the family's comments file (spec 011)",
+    "alfabeta.comments._A_CLASSMATE_SAYS": "whose word a comment is, in the family's agenda and notes (spec 011)",
+    "alfabeta.comments._CLARIFICATIONS_HEADING": "the heading of the family's clarifications note (spec 011)",
     "alfabeta.sandbox._config": "a sample student's configuration (the family's own words)",
     "alfabeta.__main__.PROBE_SUMMARY": "a calendar event the family sees",
     "alfabeta.__main__._cmd_probe": "a calendar event the family sees",

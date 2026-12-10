@@ -20,9 +20,8 @@ from __future__ import annotations
 import datetime as dt
 import json
 import posixpath
-import re
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any, cast
 
@@ -80,17 +79,12 @@ STATUS_NAMES = {
 DETECTED = "detectado"
 # A teacher's comment an exam was read in, and the notices read in any comment (spec 011 plan D8, D9).
 BY_COMMENT = "según un comentario del profesor"
-_SAYS = {
-    classroom_comments.TEACHER: "El profesor dice",
-    classroom_comments.STUDENT: "El alumno dice",
-}
-_A_CLASSMATE_SAYS = "Un compañero dice"
-_NOT_CONFIRMED = "Classroom no lo confirma."
+# A teacher's comment linked to an entry it did not announce (spec 011 plan D11).
+CITED = "comentario del profesor"
 _CHECK_MOVED = "Comprobad si sustituye a otro examen de la agenda."
 _CLASSROOM_SHOWS = "Classroom muestra"
 # How long a comment's notice with no date of its own stays, from the day of the comment.
 NOTICE_DAYS = 21
-_MARKDOWN = re.compile(r"([\\`*_\[\]<>#|])")
 CORRECTED = "corregido"
 NO_DATE = "sin fecha"
 OPEN_WITH = "Los enlaces de Classroom se abren con la cuenta del colegio."
@@ -232,7 +226,38 @@ class AgendaBuilder:
         replicas = cast("Mapping[str, Any]", self.state.get("replicas", {}))
         found = [self._entry(item, subject, replicas) for item, subject in items.values()]
         found += self._detected(items, replicas)
-        return sorted(_once(found), key=_order)
+        return sorted(self._cited(_once(found), items), key=_order)
+
+    def _cited(self, entries: list[AgendaEntry], items: Mapping[str, tuple[Item, Subject]]) -> list[AgendaEntry]:
+        """The entries, each event with the teacher's comments linked to it (spec 011 FR-011, plan D11).
+
+        A comment is linked to the item it hangs on and to its subject's exam of a day it names; nobody else's
+        comment is cited (FR-009).
+        """
+        linked: list[tuple[str, dict[str, Any], str, set[str]]] = []
+        for cid, record in self._comments.items():
+            source, facts = items.get(str(record["item"])), classroom_comments.facts_of(record)
+            if source is None or not facts or record["withdrawn"] or record["role"] != classroom_comments.TEACHER:
+                continue
+            exams = {str(f["date"])[:10] for f in facts if classroom_comments.is_exam(record, f)}
+            linked.append((cid, record, source[1].folder, exams))
+        found: list[AgendaEntry] = []
+        for entry in entries:
+            announced = classroom_comments.exam_comment(entry.item)
+            days: set[dt.date] = set()
+            for cid, record, subject, exams in linked:
+                same_item = record["item"] == (entry.origin or entry.item)
+                same_exam = (
+                    entry.category == AgendaCategory.EXAM
+                    and entry.date is not None
+                    and entry.date.isoformat()[:10] in exams
+                    and subject == entry.subject
+                )
+                if (same_item or same_exam) and not (announced and announced[1] == cid):
+                    days.add(classroom_comments.day_of(record))
+            shows = entry.list != AgendaList.POSTED
+            found.append(replace(entry, cited=tuple(sorted(days - {entry.comment_on}))) if shows else entry)
+        return found
 
     def _entry(self, item: Item, subject: Subject, replicas: Mapping[str, Any]) -> AgendaEntry:
         """A Classroom item's own entry, in its list per the table of FR-020c."""
@@ -343,8 +368,7 @@ class AgendaBuilder:
             if source is None or record["withdrawn"]:
                 continue
             item, subject = source
-            first_seen = dt.date.fromisoformat(str(record["versions"][0]["seen"]))
-            said = classroom_comments.said_on(record) or first_seen
+            said = classroom_comments.day_of(record)
             for k, fact in enumerate(classroom_comments.facts_of(record)):
                 listed = ((item.id, cid), fact["date"]) in proposed
                 text = self._said(record, fact, item, listed=listed)
@@ -359,18 +383,17 @@ class AgendaBuilder:
 
     def _said(self, record: Mapping[str, Any], fact: Mapping[str, Any], item: Item, *, listed: bool) -> str | None:
         """A fact as the notice says it, or None when it is a detected exam the family has before it (`listed`)."""
-        sentence = _MARKDOWN.sub(r"\\\1", str(fact["sentence"]))
-        role = str(record["role"])
+        said = classroom_comments.told(record, fact)
         if classroom_comments.is_exam(record, fact):
-            return f"{_SAYS[role]}: {sentence} {_CHECK_MOVED}" if fact["moved"] or not listed else None
-        parts = [f"{_SAYS.get(role, _A_CLASSMATE_SAYS)}: {sentence}"]
+            return f"{said} {_CHECK_MOVED}" if fact["moved"] or not listed else None
+        parts = [said]
         date = _exam_date(fact["date"])
         if fact["moved"] and date is not None and item.due_at is not None:
             due = item.due_at.astimezone(MADRID).date() if isinstance(item.due_at, dt.datetime) else item.due_at
             if (date.date() if isinstance(date, dt.datetime) else date) != due:
                 parts.append(f"{_CLASSROOM_SHOWS} {shown(item.due_at)}.")
-        if role != classroom_comments.TEACHER:
-            parts.append(_NOT_CONFIRMED)
+        if record["role"] != classroom_comments.TEACHER:
+            parts.append(classroom_comments.NOT_CONFIRMED)
         return " ".join(parts)
 
     def counts(self) -> Counter[AgendaList]:
@@ -405,6 +428,7 @@ class AgendaBuilder:
             parts.append(DETECTED)
         if entry.by_comment:
             parts.append(f"{BY_COMMENT} del {shown(entry.comment_on)}" if entry.comment_on else BY_COMMENT)
+        parts += [f"{CITED} del {shown(day)}" for day in entry.cited]
         if entry.corrected:
             parts.append(CORRECTED)
         parts.append(f"[Classroom]({entry.classroom_link})")

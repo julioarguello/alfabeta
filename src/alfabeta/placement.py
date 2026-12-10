@@ -40,6 +40,9 @@ SUBMISSION_FOLDER = "submission"
 # An item's comments (spec 011 plan D5): in its folder, or beside its note or single file.
 COMMENTS_FILE = "comentarios.md"
 COMMENTS_SUFFIX = " - comentarios"
+# What its class comments say, for the topic's notebook (spec 011 plan D12): placed the same way.
+CLARIFICATIONS_FILE = "aclaraciones.md"
+CLARIFICATIONS_SUFFIX = " - aclaraciones"
 MAX_NAME_BYTES = 255
 SUMMARY_CHARS = 60
 
@@ -219,31 +222,39 @@ class Placer:
         self._taken[f"{folder}/{candidate}"] = item
         return candidate
 
-    def place(self, item: Item, teacher_title: str | None = None, *, comments: bool = False) -> list[Target]:
+    def place(
+        self, item: Item, teacher_title: str | None = None, *, comments: bool = False, clarifications: bool = False
+    ) -> list[Target]:
         """Every file `item` produces, with paths relative to the student's base folder.
 
         With `comments`, its comments file too (spec 011 plan D5), placed last so every other
         target keeps the name it has without one: `comentarios.md` in the item's folder, else
-        «<the note's or the single file's stem> - comentarios.md» beside it.
+        «<the note's or the single file's stem> - comentarios.md» beside it. With `clarifications`,
+        `aclaraciones.md` the same way, after it (plan D12).
         """
         targets = self._place(item, teacher_title)
+        own = targets[0].path if targets else ""
         if comments:
-            targets.append(self._comments(item, targets))
+            targets.append(self._note_of(item, own, ReplicaRole.COMMENTS, COMMENTS_FILE, COMMENTS_SUFFIX))
+        if clarifications:
+            targets.append(
+                self._note_of(item, own, ReplicaRole.CLARIFICATIONS, CLARIFICATIONS_FILE, CLARIFICATIONS_SUFFIX)
+            )
         return targets
 
-    def _comments(self, item: Item, targets: list[Target]) -> Target:
+    def _note_of(self, item: Item, own_path: str, role: ReplicaRole, name_inside: str, suffix: str) -> Target:
+        """Where a note about the item goes: in its folder, else beside its one note or file (`own_path`)."""
+        owner = f"{item.id}#{role}"
         folder = self._item_folders.get(item.id)
         if folder is not None:
             # Numbered past a teacher's own file of that name, as an attachment would be.
-            return Target(
-                ReplicaRole.COMMENTS, "", f"{folder}/{self._unique(folder, COMMENTS_FILE, item.id + '#comments')}"
-            )
-        own = PurePosixPath(targets[0].path)  # a note or a single file, directly in classroom/
+            return Target(role, "", f"{folder}/{self._unique(folder, name_inside, owner)}")
+        own = PurePosixPath(own_path)  # a note or a single file, directly in classroom/
         where = str(own.parent)
         # The stem is cut, never the suffix: a cut suffix would give the note's own name (#312 review).
-        tail = f"{COMMENTS_SUFFIX}.md"
+        tail = f"{suffix}.md"
         name = fit(own.stem, MAX_NAME_BYTES - len(tail.encode()) - len(b" (99)")) + tail
-        return Target(ReplicaRole.COMMENTS, "", f"{where}/{self._unique(where, name, item.id + '#comments')}")
+        return Target(role, "", f"{where}/{self._unique(where, name, owner)}")
 
     def _place(self, item: Item, teacher_title: str | None) -> list[Target]:
         topic = self.topic_folder(self.topic_name(item, teacher_title), item.posted_at)

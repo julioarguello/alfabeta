@@ -6,6 +6,7 @@ initials and a hash, never a name. Every initial and text below is invented.
 
 from __future__ import annotations
 
+import hashlib
 import json
 from typing import TYPE_CHECKING, Any
 
@@ -131,3 +132,57 @@ def test_a_second_apply_with_nothing_new_rewrites_nothing(box: Box):
     files = box.files()
     again, _ = box.apply()
     assert (again["added"], again["changed"]) == (0, 0) and box.files() == files
+
+
+def _read_in(box: Box, *cids: str) -> None:
+    """Keep, for each comment, the fact an interpretation would (the sandbox's student has no Claude key)."""
+    path = box.data / "state.json"
+    kept = json.loads(path.read_text())
+    for cid in cids:
+        record = kept["comments"][cid]
+        record["interpreted"] = {
+            "hash": hashlib.sha256(record["versions"][-1]["text"].encode()).hexdigest(),
+            "on": "2026-10-26",
+            "by_teacher": record["role"] == "teacher",
+            "facts": [{"kind": "notice", "date": None, "moved": False, "sentence": f"Dato {cid}."}],
+        }
+    path.write_text(json.dumps(kept))
+
+
+def test_a_topic_s_item_gets_its_class_comments_clarifications_and_nothing_else_does(box: Box):
+    _run(box)
+    before = box.files()
+    _read_in(box, "k1", "k2", "k3", "k4")  # k1 and k2 are private; k4's announcement has no topic
+    box.apply()
+    note = f"{TOPIC}/20261006 - Ficha inventada de mezclas/aclaraciones.md"
+    after = box.files()
+    assert set(after) - set(before) == {note}
+    assert (box.base / note).read_text().splitlines()[2:] == [
+        "- 21/10/2026 · Un compañero dice: Dato k3. Classroom no lo confirma."
+    ]
+    again, _ = box.apply()
+    assert (again["added"], again["changed"]) == (0, 0) and box.files() == after
+
+
+def test_the_clarifications_go_with_their_comment_unless_the_family_edited_them(box: Box):
+    _run(box)
+    note = box.base / f"{TOPIC}/20261006 - Ficha inventada de mezclas/aclaraciones.md"
+    path = box.data / "state.json"
+
+    def silence() -> None:
+        kept = json.loads(path.read_text())
+        kept["comments"]["k3"]["interpreted"] = None
+        path.write_text(json.dumps(kept))
+
+    _read_in(box, "k3")
+    box.apply()
+    assert note.is_file()
+    silence()
+    box.apply()
+    assert not note.exists()
+    _read_in(box, "k3")
+    box.apply()
+    note.write_text(note.read_text() + "De la familia.\n")
+    silence()
+    box.apply()
+    assert "De la familia." in note.read_text()

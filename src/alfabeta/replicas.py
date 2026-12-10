@@ -38,7 +38,7 @@ from alfabeta.model import (
     ReplicaRole,
     Subject,
 )
-from alfabeta.placement import Placer, Target
+from alfabeta.placement import NO_TOPIC, Placer, Target
 from alfabeta.plan import PLACED_ROLES
 from alfabeta.sources import CLASSROOM
 from alfabeta.state import write_atomic
@@ -367,9 +367,13 @@ class Applier:
             record.pop("withdrawn_at", None)
         keeper = self.keeper
         has_comments = item.id in keeper.holders()
-        targets = [
-            t for t in placer.place(self._as_held(item), topic_title, comments=has_comments) if t.role in PLACED_ROLES
-        ]
+        # Linked to a topic only when the item has one (spec 011 plan D12).
+        in_topic = placer.topic_name(item, topic_title) != NO_TOPIC
+        clarifications = keeper.clarifications(item.id) if in_topic else None
+        placed = placer.place(
+            self._as_held(item), topic_title, comments=has_comments, clarifications=clarifications is not None
+        )
+        targets = [t for t in placed if t.role in PLACED_ROLES]
         by_id = {a.id: a for a in (*item.attachments, *item.submission)}
         missing: list[Attachment] = []
         for target in targets:
@@ -392,6 +396,10 @@ class Applier:
                 note = keeper.note(item.id)
                 if note is not None:
                     self._note_record(item, target, note)
+            elif target.role == ReplicaRole.CLARIFICATIONS and clarifications is not None:
+                self._note_record(item, target, clarifications)
+        if clarifications is None:
+            self._drop_note(item, ReplicaRole.CLARIFICATIONS)
         if item.grading is None:
             self._drop_note(item, ReplicaRole.GRADING)
         if links or missing:
@@ -443,7 +451,9 @@ class Applier:
     def _replace(self, placer: Placer, item: Item, topic_title: str | None) -> None:
         """Move the replicas of an item outside the scope to where the decisions in force put them."""
         comments = item.id in self.keeper.holders()
-        for target in placer.place(self._as_held(item, arriving=False), topic_title, comments=comments):
+        clarifications = f"{CLASSROOM}|{item.id}|#{ReplicaRole.CLARIFICATIONS}" in self.replicas
+        held = self._as_held(item, arriving=False)
+        for target in placer.place(held, topic_title, comments=comments, clarifications=clarifications):
             if target.role not in PLACED_ROLES:
                 continue
             suffix = target.attachment or f"#{target.role}"

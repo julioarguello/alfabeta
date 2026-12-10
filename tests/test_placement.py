@@ -351,6 +351,24 @@ def test_the_comments_file_goes_in_the_item_s_folder_or_beside_its_note_or_file(
     assert notes.place(boxed, comments=True)[-1].path.endswith("/20261014 - aviso - Horario/comentarios.md")
 
 
+def test_the_clarifications_go_where_the_comments_do_and_move_nothing():
+    """Spec 011 plan D12: after the comments file, so no other file's name changes."""
+    where = "2026-2027/Lengua/20261014 - T/classroom"
+    shapes = [
+        (item(ident="a", attachments=(file("Apuntes.pdf"),)), f"{where}/20261014 - Ficha de gases - aclaraciones.md"),
+        (item(ItemType.ASSIGNMENT, ident="b", title="Tarea"), f"{where}/20261014 - Tarea/aclaraciones.md"),
+    ]
+    plain, keyed = Placer("2026-2027", NO_BOOK), Placer("2026-2027", NO_BOOK)
+    for one, expected in shapes:
+        without = plain.place(one, "T", comments=True)
+        placed = keyed.place(one, "T", comments=True, clarifications=True)
+        assert placed[:-1] == without
+        assert (placed[-1].role, placed[-1].path) == (ReplicaRole.CLARIFICATIONS, expected)
+    own = file("aclaraciones.md")
+    theirs = item(ItemType.ASSIGNMENT, ident="c", title="Otra", attachments=(own, link()))
+    assert Placer("2026-2027", NO_BOOK).place(theirs, "T", clarifications=True)[-1].path.endswith("/aclaraciones.md")
+
+
 def test_a_long_title_cuts_the_stem_never_the_comments_suffix():
     """The #312 review: a cut suffix gave the note's own name, so the comments overwrote it."""
     long = "Unidad inventada con un título larguísimo " * 8

@@ -47,6 +47,7 @@ PLACED_ROLES = frozenset(
         ReplicaRole.SUBMISSION,
         ReplicaRole.GRADING,
         ReplicaRole.COMMENTS,
+        ReplicaRole.CLARIFICATIONS,
     }
 )
 

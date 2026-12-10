@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import datetime as dt
 import hashlib
+import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
@@ -38,6 +39,12 @@ _KIND_HEADINGS = {CLASS: "Comentarios de la clase", PRIVATE: "Comentarios privad
 _ROLE_WORDS = {TEACHER: "profesor", STUDENT: "alumno", CLASSMATE: "compañero", UNCLASSIFIED: "sin clasificar"}
 WITHDRAWN = "retirado de Classroom"
 _NO_TEXT = "(sin texto)"
+# How a fact read in a comment is told to the family: whose word it is, never a name (plan D8).
+_SAYS = {TEACHER: "El profesor dice", STUDENT: "El alumno dice"}
+_A_CLASSMATE_SAYS = "Un compañero dice"
+NOT_CONFIRMED = "Classroom no lo confirma."
+_CLARIFICATIONS_HEADING = "# Aclaraciones en los comentarios de Classroom"
+_MARKDOWN = re.compile(r"([\\`*_\[\]<>#|])")
 
 
 @dataclass
@@ -116,6 +123,17 @@ def said_on(record: Mapping[str, Any]) -> dt.date | None:
     """The day a comment was written, or None when Classroom's words for it could not be read."""
     value = record.get("date")
     return dt.date.fromisoformat(str(value)[:10]) if value else None
+
+
+def day_of(record: Mapping[str, Any]) -> dt.date:
+    """The day a comment was written, else the day it was first seen."""
+    return said_on(record) or dt.date.fromisoformat(str(record["versions"][0]["seen"]))
+
+
+def told(record: Mapping[str, Any], fact: Mapping[str, Any]) -> str:
+    """A fact as its author's word, by role alone; its Markdown escaped, for the comment is untrusted."""
+    sentence = _MARKDOWN.sub(r"\\\1", str(fact["sentence"]))
+    return f"{_SAYS.get(str(record['role']), _A_CLASSMATE_SAYS)}: {sentence}"
 
 
 def facts_of(record: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -295,6 +313,25 @@ class Keeper:
     def unfiled(self, placed: set[str]) -> int:
         """Comments kept whose item or announcement was never placed (unreadable): no file holds them."""
         return sum(1 for r in self.comments.values() if str(r["item"]) not in placed)
+
+    def clarifications(self, holder: str) -> str | None:
+        """What an item's class comments say, for its topic's notebook (plan D12), or None when they say nothing.
+
+        Never a private comment: it is about the student's own work, which no notebook holds.
+        """
+        said: list[tuple[dt.date, int, str, int, str]] = []
+        for cid, record in self.comments.items():
+            if record["item"] != holder or record["kind"] != CLASS or record["withdrawn"]:
+                continue
+            day = day_of(record)
+            for k, fact in enumerate(facts_of(record)):
+                line = f"- {day:%d/%m/%Y} · {told(record, fact)}"
+                if record["role"] != TEACHER:
+                    line += f" {NOT_CONFIRMED}"
+                said.append((day, int(record["position"]), cid, k, line))
+        if not said:
+            return None
+        return "\n".join([_CLARIFICATIONS_HEADING, "", *(line for *_, line in sorted(said))]) + "\n"
 
     def note(self, holder: str) -> str | None:
         """The comments file of one item or announcement (plan D5), or None when it has none.
