@@ -8,11 +8,13 @@ survives a run (spec 003 research R5).
 from __future__ import annotations
 
 import base64
+import datetime as dt
 import hashlib
 import json
 import urllib.parse
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
+from zoneinfo import ZoneInfo
 
 if TYPE_CHECKING:
     from alfabeta.google.transport import HttpTransport
@@ -90,9 +92,9 @@ class CalendarClient:
         return cast("dict[str, Any]", json.loads(resp.body)) if resp.body else {}
 
     def get(self, eid: str) -> dict[str, Any] | None:
-        """The event, or None if it does not exist."""
+        """The event, or None if it does not exist; its times in Madrid."""
         try:
-            return self._call("GET", f"{self._base}/{eid}")
+            return self._call("GET", f"{self._base}/{eid}?{urllib.parse.urlencode({'timeZone': TIME_ZONE})}")
         except CalendarError as err:
             if err.status == 404:
                 return None
@@ -112,7 +114,13 @@ class CalendarClient:
         `private` filters on one private extended property, `(name, value)`. The bounds are ISO
         instants the caller chooses (spec 003 research R5).
         """
-        query: dict[str, str] = {"singleEvents": "true", "maxResults": "2500", "timeMin": time_min, "timeMax": time_max}
+        query: dict[str, str] = {
+            "singleEvents": "true",
+            "maxResults": "2500",
+            "timeMin": time_min,
+            "timeMax": time_max,
+            "timeZone": TIME_ZONE,  # the answer's times in Madrid, whatever the calendar's own zone
+        }
         if private is not None:
             query = {"privateExtendedProperty": f"{private[0]}={private[1]}", **query}
         found: list[dict[str, Any]] = []
@@ -156,6 +164,18 @@ class CalendarClient:
         return "updated"
 
 
+def local_time(when: dict[str, Any]) -> str:
+    """A `start` or `end`'s local date-time in Madrid, `YYYY-MM-DDTHH:MM:SS`, whatever zone Google wrote it in."""
+    text = str(when.get("dateTime", ""))
+    try:
+        moment = dt.datetime.fromisoformat(text)
+    except ValueError:
+        return text[:19]
+    if moment.tzinfo is not None:
+        moment = moment.astimezone(ZoneInfo(TIME_ZONE))
+    return moment.strftime("%Y-%m-%dT%H:%M:%S")
+
+
 def owned_fields(event: dict[str, Any]) -> tuple[Any, ...]:
     """What alfabeta owns on an event, comparable between its body and what Google answers."""
     reminders = cast("dict[str, Any]", event.get("reminders", {}))
@@ -165,8 +185,8 @@ def owned_fields(event: dict[str, Any]) -> tuple[Any, ...]:
     return (
         event.get("summary"),
         event.get("description", ""),
-        str(start.get("dateTime", ""))[:19],
-        str(end.get("dateTime", ""))[:19],
+        local_time(start),
+        local_time(end),
         reminders.get("useDefault"),
         tuple(sorted(int(o.get("minutes", -1)) for o in overrides)),
         tuple(

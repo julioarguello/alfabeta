@@ -49,10 +49,13 @@ def read_agenda(path: Path) -> list[AgendaEntry]:
     """The entries of `agenda.json`, or AgendaError if it is missing or older than version 2."""
     if not path.is_file():
         raise AgendaError("no_agenda", "there is no agenda yet; run the sync first")
-    document = cast("dict[str, Any]", json.loads(path.read_text()))
-    if int(document.get("version", 0)) < VERSION:
-        raise AgendaError("old_agenda", "the agenda predates the calendar; run the sync to rewrite it")
-    return [entry_from_json(cast("dict[str, Any]", e)) for e in document["entries"]]
+    try:
+        document = cast("dict[str, Any]", json.loads(path.read_text()))
+        if int(document.get("version", 0)) < VERSION:
+            raise AgendaError("old_agenda", "the agenda predates the calendar; run the sync to rewrite it")
+        return [entry_from_json(cast("dict[str, Any]", e)) for e in document["entries"]]
+    except (ValueError, KeyError, TypeError, AttributeError):
+        raise AgendaError("bad_agenda", "the agenda cannot be read; run the sync to rewrite it") from None
 
 
 @dataclass(frozen=True)
@@ -85,11 +88,12 @@ def _midnight(day: dt.date) -> str:
     return dt.datetime.combine(day, dt.time(), MADRID).isoformat()
 
 
-def window(school_year: str, entries: Sequence[AgendaEntry], records: Records) -> tuple[str, str]:
-    """The listing's bounds: the school year from 1 August, widened to every date the agenda and the records hold.
+def window(school_year: str, entries: Sequence[AgendaEntry]) -> tuple[str, str]:
+    """The listing's bounds: the school year from 1 August to 1 August, widened to every date of its agenda.
 
     Plan, «Re-checked before slice 1»: a withdrawn item's posting event, which nothing dates any more,
-    stays inside; another school year's events stay out of the marking.
+    stays inside; another school year's events stay out of the marking. The records are not read here:
+    they hold every school year's items.
     """
     first, second = (int(y) for y in school_year.split("-"))
     known: list[dt.date] = [dt.date(first, 8, 1), dt.date(second, 8, 1)]
@@ -97,8 +101,6 @@ def window(school_year: str, entries: Sequence[AgendaEntry], records: Records) -
         known.append(entry.posted)
         if entry.date is not None:
             known.append(entry.date.astimezone(MADRID).date() if isinstance(entry.date, dt.datetime) else entry.date)
-    for record in records.items.values():
-        known += [dt.date.fromisoformat(t[:10]) for t in (record.due, record.start_on) if t]
     return _midnight(min(known)), _midnight(max(known) + dt.timedelta(days=1))
 
 
@@ -169,7 +171,7 @@ class CalendarSync:
         """Compare and, with `apply`, write the differences and the records (SC-005: no change, no write)."""
         records = self.records.load()
         wanted = {e.id: e for entry in entries for e in events_for(entry, self.table, self.student)}
-        listed = self._listed(*window(self.school_year, entries, records))
+        listed = self._listed(*window(self.school_year, entries))
         tally = _Tally()
         for eid, event in wanted.items():
             current = listed.get(eid)
@@ -182,20 +184,23 @@ class CalendarSync:
                 self._insert(event, tally)
             else:
                 self._write(tally, "updated", lambda e=event: self.client.update(e.id, e.spec))
-        retired_items: set[str] = set()
+        retired_items: set[str] = set()  # items with an event «Retirado» after this run
         for eid, current in listed.items():
             if eid in wanted:
                 continue
-            retired_items.add(str(current["extendedProperties"]["private"].get("item", "")))
+            item = str(current["extendedProperties"]["private"].get("item", ""))
             spec: EventSpec = retired(current)
             if owned_fields(current) == owned_fields(spec.body()):
                 tally.unchanged += 1
+                retired_items.add(item)
             elif not apply:
                 tally.marked += 1
-            else:
-                self._write(tally, "marked", lambda i=eid, s=spec: self.client.update(i, s))
+            elif self._write(tally, "marked", lambda i=eid, s=spec: self.client.update(i, s)):
+                retired_items.add(item)
         if apply:
-            self.records.save(self._recorded(records, entries, retired_items, {e.item for e in wanted.values()}))
+            wrote = tally.created + tally.updated + tally.marked + tally.unchanged > 0 or tally.failed == 0
+            current = {e.item for e in wanted.values()}
+            self.records.save(self._recorded(records, entries, retired_items, current, first=wrote))
         subjects = {e.subject for e in entries if owned_kinds(e)}
         return SyncResult(
             applied=apply,
@@ -208,9 +213,18 @@ class CalendarSync:
         )
 
     def _recorded(
-        self, records: Records, entries: Sequence[AgendaEntry], retired_items: set[str], current: set[str]
+        self,
+        records: Records,
+        entries: Sequence[AgendaEntry],
+        retired_items: set[str],
+        current: set[str],
+        *,
+        first: bool,
     ) -> Records:
-        """The records after an applied run: what it saw, which items are «Retirado», its first instant."""
+        """The records after an applied run: what it saw, which items have an event «Retirado», its first instant.
+
+        `first` is false when every write failed: such a run is not the first applied run of `delete-legacy`.
+        """
         today = self.now.astimezone(MADRID).date().isoformat()
         seen = observe(records, entries, self.now)
         items = dict(seen.items)
@@ -221,4 +235,5 @@ class CalendarSync:
                 items[item] = dataclasses.replace(record, marked=None)
         for item in retired_items - set(items):  # a posting whose item kept no record
             items[item] = ItemRecord(marked=today)
-        return dataclasses.replace(seen, items=items, first_apply_at=seen.first_apply_at or self.now.isoformat())
+        started = seen.first_apply_at or (self.now.isoformat() if first else None)
+        return dataclasses.replace(seen, items=items, first_apply_at=started)

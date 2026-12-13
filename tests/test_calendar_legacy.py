@@ -128,6 +128,10 @@ def test_apply_needs_a_report(legacy: Legacy, capsys: pytest.CaptureFixture[str]
     assert (code, out) == (1, {"ok": False, "reason": "no_report"})
     code, out, _ = legacy.run(capsys, apply=True, report=Path("legacy-inexistente.json"))
     assert (code, out) == (1, {"ok": False, "reason": "no_report"})
+    damaged = legacy.command.data / "calendar" / "legacy-roto.json"
+    damaged.write_text('{"matched": [')
+    code, out, _ = legacy.run(capsys, apply=True, report=damaged)
+    assert (code, out) == (1, {"ok": False, "reason": "bad_report"})
     assert not [w for w in legacy.calendar.writes() if w[0] == "DELETE"]
 
 

@@ -66,6 +66,9 @@ alfabeta calendar sync --apply
 
 - The first run creates the events. The second reports `created: 0`, `updated: 0`, `marked: 0`
   (SC-005).
+- Delete one of alfabeta's events by hand in Google Calendar and run `alfabeta calendar sync --apply`
+  again: it comes back with `updated: 1` (a `PATCH` with `status: confirmed`, measured here for the
+  first time; spec 004 measured it with `PUT`).
 - In Google Calendar: no all-day event from alfabeta, none crossing midnight (SC-010); postings and
   date-only dues in their session or at 10:00–10:25; a timed due ending at its time.
 - **SC-009**, with the student, the same day: every «Entrega ·» event is, item by item, what

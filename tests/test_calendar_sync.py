@@ -89,11 +89,38 @@ def test_an_applied_run_creates_the_events_and_a_second_run_writes_nothing(world
     assert len(world.calendar.writes()) == before
 
 
-def test_the_listing_is_paged_and_bounded_by_the_school_year(world: World):
+def test_the_listing_is_paged(world: World):
     world.sync(agenda())
     world.calendar.requests.clear()
     assert counts(world.sync(agenda(), page=4)) == (0, 0, 0, 6, 0)
     assert [r for r in world.calendar.requests if r == ("GET", "")] == [("GET", ""), ("GET", "")]
+
+
+def test_the_window_is_the_school_year_widened_only_by_its_own_agenda(world: World):
+    # Another school year's records never widen it, so last year's events are never marked (review, 2026-12-13).
+    from alfabeta.calendar.model import ItemRecord
+    from alfabeta.calendar.records import Records
+    from alfabeta.calendar.sync import window
+
+    assert window(SCHOOL_YEAR, []) == ("2026-08-01T00:00:00+02:00", "2027-08-02T00:00:00+02:00")
+    late = [entry(date=dt.date(2027, 9, 3))]
+    assert window(SCHOOL_YEAR, late)[1] == "2027-09-04T00:00:00+02:00"
+    world.records.save(Records(items={"synth-old": ItemRecord(due="2026-06-10", start_on="2026-06-01")}))
+    last_year = events_for(entry("synth-old", date=dt.date(2026, 6, 10), posted=dt.date(2026, 6, 1)), TABLE, STUDENT)
+    for event in last_year:
+        world.calendar.put(event.id, event.spec.body())
+    world.sync(agenda())
+    assert all(not world.calendar.events[e.id]["summary"].startswith("Retirado") for e in last_year)
+
+
+def test_a_calendar_in_another_zone_is_written_once_and_marked_in_place(world: World):
+    # SC-005 whatever the calendar's own zone: Google is asked for Madrid times.
+    world.calendar.zone = "America/New_York"
+    world.sync(agenda())
+    assert counts(world.sync(agenda())) == (0, 0, 0, 6, 0)
+    world.sync([e for e in agenda() if e.item != "synth-a1"])
+    due = world.calendar.events[eid("synth-a1", "due")]
+    assert due["summary"].startswith("Retirado") and due["start"]["dateTime"].startswith("2026-11-04T12:00:00")
 
 
 def test_a_hand_edit_of_an_owned_field_is_put_back_and_a_colour_survives(world: World):
@@ -164,6 +191,23 @@ def test_a_cancelled_copy_identical_to_the_wanted_event_is_still_confirmed(world
     assert world.calendar.events[wanted.id]["status"] == "confirmed"
 
 
+def test_the_records_say_only_what_happened(world: World):
+    world.sync(agenda())
+    world.calendar.fail |= {eid("synth-a2", "posted"), eid("synth-a2", "due")}
+    without = [e for e in agenda() if e.item != "synth-a2"]
+    world.sync(without)
+    assert world.records.load().items["synth-a2"].marked is None  # neither marking happened
+    world.calendar.fail.discard(eid("synth-a2", "posted"))
+    world.sync(without)
+    assert world.records.load().items["synth-a2"].marked == "2026-11-02"  # its posting event was marked
+
+
+def test_a_run_where_every_write_failed_is_not_the_first_applied_run(world: World):
+    world.calendar.fail |= {e.id for entry in agenda() for e in events_for(entry, TABLE, STUDENT)}
+    world.sync(agenda())
+    assert world.records.load().first_apply_at is None
+
+
 def test_one_failing_event_leaves_the_others_written(world: World):
     world.calendar.fail.add(eid("synth-a2", "due"))
     result = world.sync(agenda())
@@ -228,6 +272,15 @@ def test_the_records_hold_the_first_applied_run(world: World):
 
 
 # --- the agenda file ---
+
+
+def test_a_damaged_agenda_is_a_reason_not_a_traceback(tmp_path: Path):
+    path = tmp_path / "agenda.json"
+    for text in ("{", '{"version": 2}', '{"version": 2, "entries": [{"item": "x"}]}'):
+        path.write_text(text)
+        with pytest.raises(AgendaError) as bad:
+            read_agenda(path)
+        assert bad.value.reason == "bad_agenda"
 
 
 def test_read_agenda_refuses_a_missing_or_old_agenda_and_reads_version_2(tmp_path: Path):

@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any, cast
 from alfabeta.agenda import shown
 from alfabeta.calendar.model import Kind, Label, OwnedEvent
 from alfabeta.calendar.timetable import place
-from alfabeta.google.calendar import EventSpec, event_id
+from alfabeta.google.calendar import EventSpec, event_id, local_time
 from alfabeta.model import AgendaCategory, ItemStatus
 
 if TYPE_CHECKING:
@@ -116,8 +116,8 @@ def retired(event: Mapping[str, Any]) -> EventSpec:
     private = cast("dict[str, str]", cast("dict[str, Any]", event.get("extendedProperties", {})).get("private", {}))
     return EventSpec(
         summary=summary,
-        start=str(start.get("dateTime", ""))[:19],
-        end=str(end.get("dateTime", ""))[:19],
+        start=local_time(start),
+        end=local_time(end),
         description="\n".join(lines),
         private=tuple(private.items()),
     )

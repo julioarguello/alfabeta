@@ -13,6 +13,7 @@ import datetime as dt
 from typing import TYPE_CHECKING, Any, cast
 
 from alfabeta.calendar.events import SEPARATOR, is_retired
+from alfabeta.google.calendar import local_time
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -59,7 +60,7 @@ def match(
     facts: dict[str, list[tuple[str, str]]] = {}
     for event in owned:
         start = cast("dict[str, Any]", event.get("start", {}))
-        day = str(start.get("dateTime", ""))[:10]
+        day = local_time(start)[:10]
         facts.setdefault(day, []).append((_words(_title(event)), str(event["id"])))
     matched: list[dict[str, Any]] = []
     unmatched: list[dict[str, Any]] = []

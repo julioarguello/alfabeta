@@ -193,7 +193,7 @@ def cmd_delete_legacy(
         calendar = client(cfg)
     except LinkError as err:
         return _fail(f"link_{err.reason}", EXIT_LINK, f"the student's link is not usable: {err.reason}")
-    low, high = window(cfg.school_year, [], records)
+    low, high = window(cfg.school_year, [])
     first_apply_at = records.first_apply_at
 
     def current() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
@@ -217,8 +217,12 @@ def cmd_delete_legacy(
     found = _report(cfg, cast("Path", report))
     if found is None:
         return _fail("no_report", EXIT_INVALID, "the report is not there: pass the name a dry run printed")
-    reviewed = cast("dict[str, Any]", json.loads(found.read_text()))
-    listed = [str(m["id"]) for m in cast("list[dict[str, Any]]", reviewed["matched"])]
+    try:
+        reviewed = cast("dict[str, Any]", json.loads(found.read_text()))
+        listed = [str(m["id"]) for m in cast("list[dict[str, Any]]", reviewed["matched"])]
+        unmatched = len(cast("list[Any]", reviewed["unmatched"]))
+    except (ValueError, KeyError, TypeError):
+        return _fail("bad_report", EXIT_INVALID, "the report cannot be read: run a dry run again and review it")
     try:
         with hold() as run:
             try:
@@ -234,7 +238,7 @@ def cmd_delete_legacy(
                     deleted += 1
                 except (CalendarError, TransportError):
                     failed += 1
-            counts = {"matched": len(listed), "unmatched": len(reviewed["unmatched"]), "deleted": deleted}
+            counts = {"matched": len(listed), "unmatched": unmatched, "deleted": deleted}
             outcome = {"result": "partial", "reason": "write_failed"} if failed else {"result": "ok"}
             _log(
                 cfg,

@@ -63,11 +63,18 @@ What changed since the plan, read on `main` 43009d6, and what slice 1 decides ab
   --apply` under `ALFABETA_RUN` renew that run's lock and log under its `run`. Called alone they take
   the lock as `lock take --mode interactive` does, the student's and the browser's (`state.Lock` has
   no student-only form; it is held for seconds), and release it at the end. A dry run takes no lock.
-- **The listing's window** (research R5) also covers the school year: from the earlier of 1 August
-  of its first year and the earliest date of the agenda and the records, to the day after the later
-  of 1 August of its second year and the latest such date. A withdrawn item's posting event, which
-  neither the agenda nor the records date, stays inside, and another school year's events stay out
-  of the marking.
+- **The listing's window** (research R5) is the school year: from 1 August of its first year to the
+  day after 1 August of its second, widened only by a date of its own agenda outside that span. The
+  records are not read for it: they hold every school year's items, and a past year's date would
+  pull that year's events in and mark them all «Retirado» (independent review, 2026-12-13). A
+  withdrawn item's posting event, which the agenda no longer dates, stays inside.
+- **Times are compared as instants.** The listing and `get` ask Google for Madrid times
+  (`timeZone=Europe/Madrid`), and the owned fields compare a start or an end converted to Madrid, so
+  a calendar whose own zone is another one is not rewritten on every run (SC-005).
+- **A due in the repeated autumn hour** (02:00–03:00 on the last Sunday of October) is drawn 30
+  minutes before it on the clock, so its event never ends before it starts.
+- **Bringing a cancelled event back is now a `PATCH`.** Spec 004's measurement of id reuse was with
+  `PUT`; T019 checks the `PATCH` live (quickstart step 3).
 - **Records in slice 1** keep `due`, `undated_seen_on`, `start_on`, `marked` and `first_apply_at`, so
   FR-007's history starts with the first applied run; `basis_at` stays empty until slice 2, whose
   first run with warnings on sets it anyway. `Step` comes with slice 2 (T024).

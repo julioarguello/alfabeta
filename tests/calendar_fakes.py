@@ -13,6 +13,7 @@ import json
 import urllib.parse
 from dataclasses import dataclass, field
 from typing import Any, cast
+from zoneinfo import ZoneInfo
 
 from alfabeta.dates import MADRID
 from alfabeta.google.transport import Response
@@ -85,11 +86,24 @@ def _merge(target: dict[str, Any], patch: dict[str, Any]) -> None:
 
 
 def _with_offset(when: dict[str, Any]) -> dict[str, Any]:
-    """Google answers a local date-time with its offset, as the real API does."""
-    if "dateTime" not in when or "+" in str(when["dateTime"])[10:]:
+    """Google keeps an instant: a local date-time is read in the event's zone, as the real API does."""
+    if "dateTime" not in when:
         return when
-    local = dt.datetime.fromisoformat(str(when["dateTime"])).replace(tzinfo=MADRID)
-    return {**when, "dateTime": local.isoformat()}
+    moment = dt.datetime.fromisoformat(str(when["dateTime"]))
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=ZoneInfo(str(when.get("timeZone", "Europe/Madrid"))))
+    return {**when, "dateTime": moment.isoformat()}
+
+
+def _shown_in(event: dict[str, Any], zone: str) -> dict[str, Any]:
+    """The event as Google answers it: every dateTime in `zone`, the calendar's unless the request names one."""
+    shown = dict(event)
+    for side in ("start", "end"):
+        when = cast("dict[str, Any] | None", event.get(side))
+        if when and "dateTime" in when:
+            moment = dt.datetime.fromisoformat(str(when["dateTime"])).astimezone(ZoneInfo(zone))
+            shown[side] = {**when, "dateTime": moment.isoformat()}
+    return shown
 
 
 def _side(event: dict[str, Any], name: str) -> dict[str, Any]:
@@ -113,6 +127,7 @@ class FakeCalendar:
     events: dict[str, dict[str, Any]] = field(default_factory=lambda: {})
     fail: set[str] = field(default_factory=lambda: set())
     page_size: int = 2500
+    zone: str = "Europe/Madrid"  # the calendar's own time zone
     created_at: str = "2026-11-02T14:00:00Z"
     requests: list[tuple[str, str]] = field(default_factory=lambda: [])
 
@@ -140,13 +155,15 @@ class FakeCalendar:
         data = cast("dict[str, Any]", json.loads(body)) if body else {}
         target = eid or str(data.get("id", ""))
         self.requests.append((method, target))
+        query = urllib.parse.parse_qs(parsed.query)
+        zone = query.get("timeZone", [self.zone])[0]
         if method == "GET" and not eid:
-            return self._list(urllib.parse.parse_qs(parsed.query))
+            return self._list(query, zone)
         if target in self.fail and method != "GET":
             return Response(500)
         if method == "GET":
             found = self.events.get(eid)
-            return Response(404) if found is None else _json(found)
+            return Response(404) if found is None else _json(_shown_in(found, zone))
         if method == "POST":
             if target in self.events:
                 return Response(409)
@@ -178,7 +195,7 @@ class FakeCalendar:
             return Response(204)
         raise AssertionError(f"unexpected {method}")
 
-    def _list(self, query: dict[str, list[str]]) -> Response:
+    def _list(self, query: dict[str, list[str]], zone: str) -> Response:
         assert query.get("singleEvents") == ["true"]
         assert "showDeleted" not in query
         low = dt.datetime.fromisoformat(query["timeMin"][0])
@@ -193,7 +210,7 @@ class FakeCalendar:
                 continue
             start, end = _bounds(event)
             if end > low and start < high:
-                found.append(event)
+                found.append(_shown_in(event, zone))
         offset = int(query.get("pageToken", ["0"])[0])
         page = found[offset : offset + self.page_size]
         answer: dict[str, Any] = {"items": page}

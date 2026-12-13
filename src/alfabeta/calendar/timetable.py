@@ -94,6 +94,8 @@ def _timed(due: dt.datetime) -> Placement:
     """30 minutes ending at the due instant, never before 00:00 of its day; a due at 00:00 is 23:30-24:00 before."""
     end = due.astimezone(MADRID)
     start = (end.astimezone(dt.UTC) - TIMED_DUE).astimezone(MADRID)  # real minutes, across a clock change too
+    if start.replace(tzinfo=None) >= end.replace(tzinfo=None):  # the repeated autumn hour, read on the clock
+        start = (end.replace(tzinfo=None) - TIMED_DUE).replace(tzinfo=MADRID)
     midnight = dt.datetime.combine(end.date(), dt.time(), MADRID)
     if end != midnight:
         start = max(start, midnight)

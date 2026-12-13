@@ -178,7 +178,7 @@ rules_theory = "changeme"
 [[timetable]]
 # One table per session of the school's timetable (spec 003 FR-013). The subject is a [[subjects]] folder.
 # Two sessions of one subject on one weekday are a warning; the first places events. Times "HH:MM".
-# The list may be empty while [calendar] enabled is false.
+# The list may be empty while [calendar] enabled is false: write `timetable = []` before the first table.
 weekday = "changeme"                # e.g. "monday"
 start = "changeme"                  # e.g. "09:00"
 end = "changeme"                    # e.g. "09:55"

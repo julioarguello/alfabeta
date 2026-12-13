@@ -67,6 +67,14 @@ def test_a_timed_due_is_thirty_minutes_ending_at_the_due_instant(due: dt.datetim
     assert span(place(Kind.DUE, entry(date=due), TABLE)) == (start, due, None)
 
 
+def test_a_due_in_the_repeated_autumn_hour_never_ends_before_it_starts():
+    # 2026-10-25 02:20 happens twice; the second time (+01:00) would start at 02:50 on the clock.
+    due = dt.datetime.fromisoformat("2026-10-25T02:20:00+01:00")
+    found = place(Kind.DUE, entry(date=due), TABLE)
+    start, end = (t.strftime("%H:%M") for t in (found.start, found.end))
+    assert start < end and end == "02:20"
+
+
 def test_a_due_at_midnight_is_the_last_half_hour_of_the_day_before():
     found = place(Kind.DUE, entry(date=at(WEDNESDAY, 0)), TABLE)
     assert span(found) == (at(TUESDAY, 23, 30), at(WEDNESDAY, 0), None)

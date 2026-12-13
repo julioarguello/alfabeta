@@ -92,6 +92,15 @@ def test_the_body_carries_the_private_property_and_a_changed_kind_is_a_differenc
     assert calendar.owned_fields(OWNED.body()) == calendar.owned_fields(
         {**OWNED.body(), "colorId": "5", "start": {"dateTime": "2026-11-04T12:00:00+01:00"}}
     )
+    # The same instant written in another zone is the same start.
+    assert calendar.owned_fields(OWNED.body()) == calendar.owned_fields(
+        {
+            **OWNED.body(),
+            "start": {"dateTime": "2026-11-04T06:00:00-05:00"},
+            "end": {"dateTime": "2026-11-04T11:55:00Z"},
+        }
+    )
+    assert calendar.local_time({"dateTime": "2026-11-04T11:00:00Z"}) == "2026-11-04T12:00:00"
 
 
 def test_list_owned_filters_by_the_student_pages_and_never_asks_for_deleted_events():
@@ -112,6 +121,7 @@ def test_list_owned_filters_by_the_student_pages_and_never_asks_for_deleted_even
         "maxResults": ["2500"],
         "timeMin": [low],
         "timeMax": [high],
+        "timeZone": ["Europe/Madrid"],  # times come back in Madrid, whatever the calendar's own zone
     }
     assert second["pageToken"] == ["p2"] and "showDeleted" not in second
     assert all(c[0] == "GET" for c in t.calls)
