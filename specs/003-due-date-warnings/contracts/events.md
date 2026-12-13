@@ -34,6 +34,7 @@ One line per fact that applies, in this order:
 | `Hora según horario` · `Hora no conocida` · `Hora según Classroom` | An exam (FR-014, research R3) |
 | `Detectado en un aviso de Classroom` · `Corregido por la familia` | A detected exam; the second when the family corrected it (research R8) |
 | `Declarado por la familia` | An exam the family declared (spec 007, not built yet) |
+| `Comentario del profesor del <30 oct>` | One per day of a teacher's comment linked to a due date or an exam (spec 011 FR-011): the role and the day, never a name or a word of it. From the agenda's `cited` (plan, «Re-checked before slice 1») |
 | `Ya no figura en la agenda` | A «Retirado» event: the agenda no longer holds its fact, for whatever reason (research R7) |
 | `Classroom: <link>` | When the entry has one, which is always but for a declared exam no teacher post matches (spec 007); it opens with the school account (spec 001) |
 | `Carpeta: <path relative to the base folder>` | When the item has a folder; the same path as in the Drive (research R11) |

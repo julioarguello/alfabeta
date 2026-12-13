@@ -39,6 +39,7 @@ FAMILY_FACING: dict[str, str] = {
     # Whole modules: they write only for the family, or only read Classroom's Spanish page.
     "alfabeta.agenda": "the family's agenda",
     "alfabeta.anonymize": "reads Classroom's Spanish page",
+    "alfabeta.calendar.events": "the family calendar's titles and descriptions (spec 003 contracts/events.md)",
     "alfabeta.dates": "reads Classroom's Spanish dates",
     "alfabeta.exam.prompts": "the notebook's prompts for the family's material",
     "alfabeta.notes.report": "the family's notes report",

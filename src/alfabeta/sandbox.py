@@ -63,6 +63,11 @@ share_with = []
 [calendar]
 id = "familia@calendar.example.org"
 shared_with = []
+enabled = false
+home_slot = "17:30"
+break_start = "11:00"
+break_end = "11:30"
+warnings = false
 
 [downloads]
 folder = {q(str(home / "downloads"))}
@@ -132,6 +137,18 @@ language = "en"
 rules_both = ""
 rules_problems = ""
 rules_theory = ""
+
+[[timetable]]
+weekday = "monday"
+start = "09:00"
+end = "09:55"
+subject = "FyQ"
+
+[[timetable]]
+weekday = "wednesday"
+start = "12:00"
+end = "12:55"
+subject = "Ingles"
 """
 
 

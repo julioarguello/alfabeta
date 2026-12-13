@@ -243,14 +243,19 @@ def lines(current: dict[str, Any], category: str) -> list[str]:
     return [line for line in found if line.startswith("- ") and f" · {category} · " in line]
 
 
-def test_an_event_cites_its_teacher_s_comment_and_agenda_json_does_not():
+def test_an_event_cites_its_teacher_s_comment_and_agenda_json_carries_only_its_day():
+    # Spec 003 plan, 2026-12-13: the calendar cites it from agenda.json, which gains the day and nothing else.
     for kind in ("class", "private"):
         current = world(row("k1", "teacher", "Traed la ficha impresa."), kind=kind, due="2026-12-15")
-        before = agenda(current).to_json()
+        before = json.loads(agenda(current).to_json())
         run(current, Fake(fact(sentence="Hay que llevar la ficha impresa")))
         [line] = lines(current, "entrega")
         assert " · pendiente · comentario del profesor del 8 dic · " in line
-        assert agenda(current).to_json() == before
+        after = json.loads(agenda(current).to_json())
+        assert [e.pop("cited") for e in before["entries"]] == [[]]
+        assert [e.pop("cited") for e in after["entries"]] == [["2026-12-08"]]
+        assert after == before
+        assert "ficha impresa" not in agenda(current).to_json()
 
 
 def test_only_a_teacher_s_comment_that_stands_and_says_something_is_cited():

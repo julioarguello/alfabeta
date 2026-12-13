@@ -28,6 +28,55 @@ Building starts only after gate 1. Warnings are switched on only after all four.
 | 1b | **The connector stops writing.** The chat connector's account leaves the calendar's sharing (spec 004 T022) before the first `calendar sync --apply` | Legacy cleanup takes only events created before that run (research R7, R13) | Quickstart step 3, inside slice 1 |
 | 4 | **The operator accepts the volume**: the replay's weekly counts (SC-003) | One flood teaches the student that warnings are noise (US3) | Slice 6, a family step |
 
+## Re-checked before slice 1, 2026-12-13
+
+What changed since the plan, read on `main` 43009d6, and what slice 1 decides about it:
+
+- **Gates 1 and 1b are still open** (julioarguello/alfabeta#132, spec 004 T021 and T022). Slice 1's
+  code is built and merged ahead of gate 1: it writes no reminder, and `[calendar] enabled = false`
+  keeps it from writing anything. Gate 1 now blocks slice 1's live run (T019), with gate 1b (the
+  connector leaves the calendar's sharing) before its first `--apply`, because `first_apply_at`
+  fixes for good which events `delete-legacy` can ever select.
+- **Spec 007's slice 2 has not landed**, so this slice does T003 and T004: `posted` and version 2.
+- **The comments of spec 011 reach the agenda** (`AgendaEntry.cited`, `by_comment`, `comment_on`),
+  but `agenda.json` carries none of them by spec 011's plan D11. An event's description is an owned
+  field, so what it shows must be a function of what `calendar sync` reads (FR-012, SC-005), and the
+  agenda is this spec's one input (research R1). Decided: `agenda.json` version 2 also carries
+  `cited`, the days of the teacher's comments linked to the entry: dates only, no word, no name,
+  no initials, and only a teacher's. A due-date event then adds «Comentario del profesor del
+  <13 oct>» per day (spec 011 FR-011 and its T027); an exam's event cites the same way from slice 3.
+  Spec 011's D11 and its test change in the same pull request. `by_comment` and `comment_on` stay
+  out until slice 3, the first to write an exam.
+- **The stop notice of spec 006 FR-036 is not built**: no code writes it yet. Whatever writes it must
+  not carry alfabeta's private property, so `calendar sync` never lists, patches or marks it; a test
+  holds a timed event without the property out of the sync and out of `delete-legacy`.
+- **The student's configuration already has a `[[timetable]]`** of the contract's shape (keys
+  `weekday`, `start`, `end`, `subject`), which `config check` reports as not in the template until
+  T001. Its `[calendar]` has only `id` and `shared_with`.
+- **Deploying T001 is one step.** `classroom plan` and `classroom apply` validate every table of the
+  template. Before the pull, the deployed code reports the new `[calendar]` keys as `extra`; after
+  it, without them, it reports them `missing`. So the clone's pull and the new keys in the private
+  configuration (`enabled = false`, `warnings = false`, the home slot and the break) happen together,
+  outside the scheduled read's hours, with no read between them. The read's image is not involved: it
+  runs only the capture and reads no `config.toml`.
+- **The lock** (julioarguello/alfabeta#134): `calendar sync --apply` and `calendar delete-legacy
+  --apply` under `ALFABETA_RUN` renew that run's lock and log under its `run`. Called alone they take
+  the lock as `lock take --mode interactive` does, the student's and the browser's (`state.Lock` has
+  no student-only form; it is held for seconds), and release it at the end. A dry run takes no lock.
+- **The listing's window** (research R5) also covers the school year: from the earlier of 1 August
+  of its first year and the earliest date of the agenda and the records, to the day after the later
+  of 1 August of its second year and the latest such date. A withdrawn item's posting event, which
+  neither the agenda nor the records date, stays inside, and another school year's events stay out
+  of the marking.
+- **Records in slice 1** keep `due`, `undated_seen_on`, `start_on`, `marked` and `first_apply_at`, so
+  FR-007's history starts with the first applied run; `basis_at` stays empty until slice 2, whose
+  first run with warnings on sets it anyway. `Step` comes with slice 2 (T024).
+- **A due at 00:00** is drawn 23:30–24:00 of the day before: 30 minutes ending at the due instant,
+  within one day.
+- **`delete-legacy` before any applied run** refuses with `no_applied_run`: with no
+  `first_apply_at`, every all-day event without the property would be selected. A legacy event is
+  matched when at least one owned event holds its fact (a posting and its due on one day can both).
+
 ## Technical Context
 
 **Language/Version**: Python 3.12, inside spec 001's package `src/alfabeta`.

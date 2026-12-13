@@ -183,6 +183,39 @@ class StudentConfig:
         return _str(self.data, "calendar.id")
 
     @property
+    def calendar_enabled(self) -> bool:
+        """Whether alfabeta writes the calendar at all (spec 003; constitution VII)."""
+        return _bool(self.data, "calendar.enabled")
+
+    @property
+    def warnings_on(self) -> bool:
+        """Whether due-date and exam events carry their warnings (spec 003 research R12)."""
+        return _bool(self.data, "calendar.warnings")
+
+    @property
+    def home_slot(self) -> str:
+        """The one time of day warnings ring, "HH:MM" as written (spec 003 FR-008); checked by the calendar."""
+        return _str(self.data, "calendar.home_slot")
+
+    @property
+    def break_span(self) -> tuple[str, str]:
+        """The school's break, "HH:MM" each as written (spec 003 FR-023); checked by the calendar."""
+        return _str(self.data, "calendar.break_start"), _str(self.data, "calendar.break_end")
+
+    @property
+    def timetable_rows(self) -> tuple[dict[str, str], ...]:
+        """The `[[timetable]]` sessions as written, each `weekday`, `start`, `end`, `subject` (spec 003 FR-013)."""
+        return tuple(
+            {
+                "weekday": _str(self.data, "timetable.*.weekday", str(i)),
+                "start": _str(self.data, "timetable.*.start", str(i)),
+                "end": _str(self.data, "timetable.*.end", str(i)),
+                "subject": _str(self.data, "timetable.*.subject", str(i)),
+            }
+            for i in range(_count(self.data, "timetable"))
+        )
+
+    @property
     def grade_level(self) -> str:
         """The student's grade, as the notebook titles name it (spec 005 `{grade}`)."""
         return _str(self.data, "student.grade_level")
@@ -225,6 +258,11 @@ class StudentConfig:
             )
             for i in range(_count(self.data, "subjects"))
         )
+
+    @property
+    def subject_folders(self) -> tuple[str, ...]:
+        """The configured subjects' folders, in order (what a `[[timetable]] subject` names)."""
+        return tuple(_str(self.data, "subjects.*.folder", str(i)) for i in range(_count(self.data, "subjects")))
 
     def rules(self, folder: str) -> Rules:
         """The standing rules of the student and of the subject in `folder`, stripped (spec 009)."""
@@ -503,5 +541,11 @@ def check(home: Path, student: str, template: Path = TEMPLATE) -> tuple[list[Pro
     problems = validate(data, load_template(template))
     warnings: list[Problem] = []
     if not problems:
-        _check_places(StudentConfig(student, root, data), problems, warnings)
+        cfg = StudentConfig(student, root, data)
+        _check_places(cfg, problems, warnings)
+        from alfabeta.calendar import timetable  # here: the calendar imports this module
+
+        found, warned = timetable.check(cfg)
+        problems.extend(found)
+        warnings.extend(warned)
     return problems, warnings

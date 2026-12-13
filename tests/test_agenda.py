@@ -492,7 +492,40 @@ def test_agenda_json_follows_the_contract_and_carries_no_timestamp():
     assert sorted(document) == sorted(schema["required"])  # every key, and nothing else: no timestamp
     entry_keys = sorted(cast("list[str]", schema["properties"]["entries"]["items"]["required"]))
     assert all(sorted(e) == entry_keys for e in document["entries"]) and document["entries"]
-    assert document["school_year"] == "2026-2027" and document["version"] == 1
+    assert document["school_year"] == "2026-2027" and document["version"] == 2
+
+
+PACKAGE_SCHEMA = Path(__file__).resolve().parents[1] / "src" / "alfabeta" / "schemas" / "agenda.schema.json"
+
+
+def test_every_entry_carries_its_posting_date_and_a_detected_exam_its_origin_s():
+    # Spec 003 T003, research R1: FR-007's start date, the posting event's day.
+    found = entries(
+        builder(
+            [
+                homework(posted=dt.date(2026, 10, 5), due=dt.date(2026, 10, 9)),
+                it("synth-m1", ItemType.MATERIAL, "Apuntes inventados", posted=dt.date(2026, 10, 6)),
+                it("synth-n1", ItemType.ANNOUNCEMENT, "Aviso inventado", posted=dt.date(2026, 10, 7)),
+            ],
+            [exam("synth-n1#exam-1")],
+        )
+    )
+    assert {k: e.posted for k, e in found.items()} == {
+        "synth-a1": dt.date(2026, 10, 5),
+        "synth-m1": dt.date(2026, 10, 6),
+        "synth-n1": dt.date(2026, 10, 7),
+        "synth-n1#exam-1": dt.date(2026, 10, 7),
+    }
+    document = json.loads(builder([homework(posted=dt.date(2026, 10, 5))]).to_json())
+    assert [(e["posted"], e["cited"]) for e in document["entries"]] == [("2026-10-05", [])]
+
+
+def test_both_copies_of_the_schema_hold_version_2_posted_and_cited():
+    for path in (SCHEMA, PACKAGE_SCHEMA):
+        schema = json.loads(path.read_text())
+        entry = schema["properties"]["entries"]["items"]
+        assert schema["properties"]["version"] == {"const": 2}
+        assert {"posted", "cited"} <= set(entry["required"])
 
 
 def test_a_notice_goes_at_the_top_of_agenda_md_and_never_into_agenda_json():

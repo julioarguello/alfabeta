@@ -201,10 +201,10 @@ calls, comments, exams, notices, failed, still pending, tokens in and out, and t
 The link is the page's, never the model's: nothing new is asked of it, so no comment is sent again. An entry that is
 an event (in «Pendiente» or «Hecho») ends with «comentario del profesor del <date>» for each teacher's comment that
 stands and holds a fact, when the comment hangs on the entry's item, or when it names an exam of the same subject and
-day, unless the family corrected that exam. The day of the comment the entry itself comes from is not repeated. `agenda.json` stays without them.
+day, unless the family corrected that exam. The day of the comment the entry itself comes from is not repeated. *(Amended 2026-12-13, with spec 003's first slice:)* `agenda.json` carries those days as `cited`, dates only, so the calendar, whose input it is, can cite them; no word of a comment, no name and no initials reach it.
 
-The calendar and the tasks of FR-011's first wording have nothing to cite yet: spec 003 is not built, and it writes
-no task.
+The calendar cites them from spec 003's first slice: a due-date event's description adds «Comentario del profesor del
+<date>» per day, and an exam's event will from its slice 3. alfabeta writes no task.
 
 ### D12 — A topic's clarifications (FR-012)
 

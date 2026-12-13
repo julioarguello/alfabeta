@@ -105,6 +105,7 @@ def entry(**changes: object) -> AgendaEntry:
         "title": "t",
         "date": DAY,
         "classroom_link": "https://classroom.google.com/c/synth-8/a/synth-7/details",
+        "posted": DAY,
     }
     base.update(changes)
     return AgendaEntry(**base)  # type: ignore[arg-type]

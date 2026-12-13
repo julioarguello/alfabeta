@@ -38,6 +38,11 @@ share_with = ["familia@example.org"]
 [calendar]
 id = "familia@calendar.example.org"
 shared_with = []
+enabled = false
+home_slot = "17:30"
+break_start = "11:00"
+break_end = "11:30"
+warnings = false
 
 [downloads]
 folder = "~/Downloads"
@@ -97,6 +102,12 @@ language = "es"
 rules_both = ""
 rules_problems = ""
 rules_theory = ""
+
+[[timetable]]
+weekday = "monday"
+start = "09:00"
+end = "09:55"
+subject = "Mates"
 """
 
 
@@ -131,7 +142,10 @@ def test_the_full_invented_configuration_is_valid(home: Path):
         ('grade_level = "3º ESO"\n', "", ("student.grade_level", "missing")),
         ("kept_captures = 10\n", f'kept_captures = 10\nnickname = "{SECRET_VALUE}"\n', ("sync.nickname", "extra")),
         ("kept_captures = 10", f'kept_captures = "{SECRET_VALUE}"', ("sync.kept_captures", "type")),
-        ("enabled = false", "enabled = 0", ("notebook.enabled", "type")),
+        ("enabled = false\nshare_with", "enabled = 0\nshare_with", ("notebook.enabled", "type")),
+        ("enabled = false\nhome_slot", "enabled = 0\nhome_slot", ("calendar.enabled", "type")),
+        ('home_slot = "17:30"', f'home_slot = "{SECRET_VALUE} changeme"', ("calendar.home_slot", "unset")),
+        ('subject = "Mates"\n', "", ("timetable[0].subject", "missing")),
         ('grade_level = "3º ESO"', f'grade_level = "{SECRET_VALUE} CHANGEME"', ("student.grade_level", "unset")),
         ('languages = ["es", "en"]', 'languages = ["es", "changeme"]', ("student.languages", "unset")),
         ('languages = ["es", "en"]', "languages = [1]", ("student.languages", "type")),

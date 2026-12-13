@@ -51,7 +51,7 @@ if TYPE_CHECKING:
     from alfabeta.classification import Classifier
     from alfabeta.model import Decision, Item, Subject
 
-VERSION = 1
+VERSION = 2  # spec 003 research R1: `posted`; plan, 2026-12-13: `cited`
 FILES = ("agenda.json", "agenda.md")
 CLASSROOM_URL = "https://classroom.google.com"
 # Detail pages per kind (research R3, S3); a stream post has no measured page of its own.
@@ -291,6 +291,7 @@ class AgendaBuilder:
             title=item.title,
             date=date,
             classroom_link=classroom_link(item),
+            posted=item.posted_at,
             status=item.status,
             folder=_folder(item.id, replicas),
         )
@@ -343,6 +344,7 @@ class AgendaBuilder:
                     title=item.title,
                     date=date,
                     classroom_link=classroom_link(item),
+                    posted=item.posted_at,
                     detected=True,
                     origin=item.id,
                     corrected=correction is not None,
@@ -481,4 +483,32 @@ def _as_json(entry: AgendaEntry) -> dict[str, Any]:
         "corrected": entry.corrected,
         "classroom_link": entry.classroom_link,
         "folder": entry.folder or None,
+        "posted": entry.posted.isoformat(),
+        # The days of the teacher's comments the entry cites (spec 011 FR-011): dates only, never a word.
+        "cited": [day.isoformat() for day in entry.cited],
     }
+
+
+def entry_from_json(raw: Mapping[str, Any]) -> AgendaEntry:
+    """An entry of `agenda.json` version 2 back as an `AgendaEntry`, the inverse of `_as_json` (spec 003's input)."""
+    text = cast("str | None", raw["date"])
+    date: When | None = None
+    if text is not None:
+        date = dt.date.fromisoformat(text) if len(text) == len("YYYY-MM-DD") else dt.datetime.fromisoformat(text)
+    return AgendaEntry(
+        item=str(raw["item"]),
+        subject=str(raw["subject"]),
+        list=AgendaList(raw["list"]),
+        date_only=bool(raw["date_only"]),
+        category=AgendaCategory(raw["category"]),
+        title=str(raw["title"]),
+        date=date,
+        classroom_link=str(raw["classroom_link"]),
+        posted=dt.date.fromisoformat(str(raw["posted"])),
+        status=ItemStatus(raw["status"]) if raw["status"] else None,
+        detected=bool(raw["detected"]),
+        origin=cast("str | None", raw["origin"]),
+        corrected=bool(raw["corrected"]),
+        folder=str(raw["folder"] or ""),
+        cited=tuple(dt.date.fromisoformat(str(day)) for day in cast("list[str]", raw["cited"])),
+    )

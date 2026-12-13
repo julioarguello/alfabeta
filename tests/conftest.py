@@ -26,6 +26,11 @@ profile_read = false
 [calendar]
 id = "{CALENDAR_ID}"
 shared_with = []
+enabled = false
+home_slot = "17:30"
+break_start = "11:00"
+break_end = "11:30"
+warnings = false
 
 [google]
 project_label = "alfabeta (prueba)"

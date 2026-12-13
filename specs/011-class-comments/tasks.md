@@ -95,11 +95,12 @@ Tests come before the code they cover. `[P]` marks tasks that touch different fi
 
 - [x] T023 [P] Tests first:
   - a teacher's comment is cited by its item's event and by the subject's exam of that day; nobody else's ever is, nor
-    one edited or withdrawn; `agenda.json` is the same with and without it;
+    one edited or withdrawn; `agenda.json` is the same with and without it but for the cited day (amended 2026-12-13);
   - the clarifications hold no initials, label or hash; a private comment never reaches them; nobody else's is shown
     as the teacher's; they go when their comment does; an item with no topic has none;
   - every other file is placed where it was, and the living file takes the note.
 - [x] T024 `agenda.py`, `model.py`: the citation (plan D11).
 - [x] T025 `comments.py`, `placement.py`, `replicas.py`: the clarifications (plan D12).
 - [ ] T026 Deploy, outside 15:00–17:30, once slice 4's first scheduled read is checked (T022).
-- [ ] T027 With spec 003: a calendar event's description cites the comment (FR-011).
+- [ ] T027 With spec 003: a calendar event's description cites the comment (FR-011). Due-date events: spec 003's slice 1,
+  from `agenda.json`'s `cited`. Exam events: spec 003's slice 3.
