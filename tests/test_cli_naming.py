@@ -115,11 +115,9 @@ REJECTED = {
 NO_STUDENT = {("page", "anonymize"), ("guardrail", "check")}
 # Commands a spec designs and no code builds yet: (path, the spec that designs it).
 PLANNED: dict[tuple[str, ...], str] = {
-    ("calendar", "sync"): "spec 003 contracts/cli.md",
     ("calendar", "replay"): "spec 003 contracts/cli.md",
     ("calendar", "set-delivery"): "spec 003 contracts/cli.md",
     ("calendar", "set-sharing"): "spec 003 contracts/cli.md",
-    ("calendar", "delete-legacy"): "spec 003 contracts/cli.md",
     ("drive", "migrate"): "spec 004 contracts/cli.md",
     ("drive", "push"): "spec 004 contracts/cli.md",
     ("drive", "pull"): "spec 004 contracts/cli.md",
@@ -378,7 +376,7 @@ def test_the_written_command_check_fires(line: str) -> None:
         "`decision *` subcommands",  # a wildcard
         "`classroom plan --student <id> [--subject <folder>]…`",  # the real command
         "python -m alfabeta <command>",  # a placeholder
-        "`calendar sync --student <id> [--apply]`",  # planned by spec 003
+        "`calendar sync --student <id> [--apply]`",  # spec 003, built
         "`classroom agent install --student <id>`",  # a planned subgroup's planned verb, spec 006
         "`classroom agent install|uninstall`",  # its verbs listed
         "`classroom agent`",  # a planned subgroup named on its own

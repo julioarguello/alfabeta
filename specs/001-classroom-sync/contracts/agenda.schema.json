@@ -6,13 +6,13 @@
   "type": "object",
   "required": ["version", "school_year", "entries"],
   "properties": {
-    "version": { "const": 1 },
+    "version": { "const": 2 },
     "school_year": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{4}$" },
     "entries": {
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["item", "subject", "category", "title", "date", "date_only", "status", "list", "detected", "origin", "corrected", "classroom_link", "folder"],
+        "required": ["item", "subject", "category", "title", "date", "date_only", "status", "list", "detected", "origin", "corrected", "classroom_link", "folder", "posted", "cited"],
         "properties": {
           "item": { "type": "string", "description": "Id of the item; a detected exam is «<item>#exam-<k>»" },
           "list": { "enum": ["pending", "done", "posted"], "description": "Sections «Pendiente», «Hecho» and «Publicado» of agenda.md, per FR-020c" },
@@ -26,7 +26,9 @@
           "origin": { "type": ["string", "null"] },
           "corrected": { "type": "boolean" },
           "classroom_link": { "type": "string", "description": "Classroom URL without /u/<n> or any student data; the readable agenda says to open it with the school account" },
-          "folder": { "type": ["string", "null"], "description": "Path relative to the student's root; null if the item has no replica" }
+          "folder": { "type": ["string", "null"], "description": "Path relative to the student's root; null if the item has no replica" },
+          "posted": { "type": "string", "format": "date", "description": "The item's posting date; a detected exam takes its origin's (spec 003 research R1)" },
+          "cited": { "type": "array", "items": { "type": "string", "format": "date" }, "description": "The days of the teacher's comments linked to the entry (spec 011 FR-011); dates only, never a word of a comment" }
         }
       }
     }

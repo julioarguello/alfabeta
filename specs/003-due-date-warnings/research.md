@@ -151,7 +151,7 @@ at 23:59 is 23:59–24:00).
 
 - **An item that leaves the agenda** (withdrawn from Classroom, spec 001 FR-027), **a due date
   Classroom no longer shows**, and **an exam the family discarded**: the owned event stays, loses its
-  reminders, and its title starts «Retirado ·». The description says only «Ya no figura en la agenda»: the agenda drops withdrawn items, discarded
+  reminders, and its title starts «Retirado ·». The description keeps its facts and adds only «Ya no figura en la agenda» before its links: the agenda drops withdrawn items, discarded
   exams and detected exams waiting for the family's re-confirmation alike, without saying why, so
   naming a reason would state a fact alfabeta does not have. An entry that comes back, a detected exam or an exam a match with a declared exam had taken in (spec 007), gets
   its event and reminders back. The run counts

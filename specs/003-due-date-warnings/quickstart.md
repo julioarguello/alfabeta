@@ -19,6 +19,12 @@ folder.
 
 ## 1. The timetable (slice 1)
 
+Deploying slice 1 is one step, outside the scheduled read's hours and with no read in between: pull
+the clone and add the new `[calendar]` keys to the private configuration together (`enabled =
+false` and `warnings = false` at first). `classroom plan` and `apply` validate every table of the
+template, so the old code stops on the new keys and the new code stops without them (plan,
+«Re-checked before slice 1»).
+
 The family transcribes the school timetable once into the private configuration
 ([contracts/config-template.toml](contracts/config-template.toml)): one `[[timetable]]` table per
 session, `home_slot`, the break, and `warnings = false`.
@@ -60,6 +66,9 @@ alfabeta calendar sync --apply
 
 - The first run creates the events. The second reports `created: 0`, `updated: 0`, `marked: 0`
   (SC-005).
+- Delete one of alfabeta's events by hand in Google Calendar and run `alfabeta calendar sync --apply`
+  again: it comes back with `updated: 1` (a `PATCH` with `status: confirmed`, measured here for the
+  first time; spec 004 measured it with `PUT`).
 - In Google Calendar: no all-day event from alfabeta, none crossing midnight (SC-010); postings and
   date-only dues in their session or at 10:00–10:25; a timed due ending at its time.
 - **SC-009**, with the student, the same day: every «Entrega ·» event is, item by item, what

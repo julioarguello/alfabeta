@@ -39,6 +39,7 @@ from alfabeta import (
     sources,
     state,
 )
+from alfabeta.calendar import cli as calendar_cli
 from alfabeta.classification import CANDIDATE, Classifier
 from alfabeta.classroom import awake as classroom_awake
 from alfabeta.classroom import cli as classroom_cli
@@ -60,6 +61,7 @@ from alfabeta.output import say as _say
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from contextlib import AbstractContextManager
 
     from alfabeta.model import Subject
 
@@ -877,6 +879,25 @@ def _cmd_probe_clean(args: argparse.Namespace, cfg: config.StudentConfig, store:
     return EXIT_OK
 
 
+def _cmd_calendar(args: argparse.Namespace, home: Path, store: KeychainStore) -> int:
+    """`calendar sync` and `calendar delete-legacy` (spec 003), with their own tables and the run's lock."""
+    cfg = config.load(home, args.student, calendar_cli.TABLES)
+
+    def hold() -> AbstractContextManager[str | None]:
+        lock = _lock(home, args.student)
+        return calendar_cli.run_lock(lock, os.environ.get(state.RUN_ENV), idle_minutes=cfg.lock_idle_minutes)
+
+    def client(chosen: config.StudentConfig) -> calendar.CalendarClient:
+        return _calendar_client(chosen, store)
+
+    def now() -> dt.datetime:
+        return dt.datetime.now(MADRID)
+
+    if args.verb == "sync":
+        return calendar_cli.cmd_sync(cfg, apply=args.apply, client=client, hold=hold, now=now)
+    return calendar_cli.cmd_delete_legacy(cfg, apply=args.apply, report=args.report, client=client, hold=hold, now=now)
+
+
 def build_parser() -> argparse.ArgumentParser:
     """The command's arguments."""
     parser = argparse.ArgumentParser(prog="alfabeta")
@@ -1082,6 +1103,13 @@ def build_parser() -> argparse.ArgumentParser:
     probe.add_argument("--minutes", type=int, default=10)
     clean = probe_group.add_parser("delete", help="delete a probe event")
     clean.add_argument("--event", required=True)
+    cal_sync = cal.add_parser("sync", help="write the agenda's facts on the timetable (a dry run without --apply)")
+    cal_sync.add_argument("--apply", action="store_true", help="write the differences and the records")
+    cal_legacy = cal.add_parser(
+        "delete-legacy", help="report the connector's old all-day events; with --apply, delete the reviewed matches"
+    )
+    cal_legacy.add_argument("--apply", action="store_true", help="delete what the reviewed report lists as matched")
+    cal_legacy.add_argument("--report", type=Path, help="the reviewed report, data/calendar/legacy-<run>.json")
 
     backup_group = groups.add_parser(
         "backup", help="the data home's backup in the student's Drive (spec 001 FR-035a)"
@@ -1105,6 +1133,8 @@ def build_parser() -> argparse.ArgumentParser:
         unlink,
         probe,
         clean,
+        cal_sync,
+        cal_legacy,
         cfg_check,
         take,
         renew,
@@ -1249,6 +1279,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.group == "notebook" and args.verb == "share":
             share_cfg = config.load(home, args.student, SHARE_TABLES)
             return notes_cli.cmd_notebook_share(share_cfg, args.topic, dry_run=args.dry_run)
+        if args.group == "calendar" and args.verb in ("sync", "delete-legacy"):
+            return _cmd_calendar(args, home, store)
         cfg = config.load(home, args.student, TABLES[args.group])
         if args.group == "note":
             return notes_cli.cmd_notes_run(cfg, store)
@@ -1264,9 +1296,11 @@ def main(argv: list[str] | None = None) -> int:
             if args.action == "check":
                 return _cmd_check(cfg, store)
             return _cmd_unlink(args, cfg, store)
-        if args.action == "create":
+        if args.group == "calendar" and args.action == "create":
             return _cmd_probe(args, cfg, store)
-        return _cmd_probe_clean(args, cfg, store)
+        if args.group == "calendar" and args.action == "delete":
+            return _cmd_probe_clean(args, cfg, store)
+        raise AssertionError(f"no command for {args.group} {args.verb}")
     except config.ConfigError as err:
         return _fail("invalid_config", EXIT_INVALID, str(err))
 

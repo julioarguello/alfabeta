@@ -17,6 +17,7 @@ the repository except the template keys. Times are `Europe/Madrid`.
 | `date`, `date_only` | The due date or exam date; a posting date for a material |
 | `status`, `list` | FR-010 (handed in) and an exam that took place |
 | `classroom_link`, `folder` | The event's description |
+| `cited` (new) | The days of the teacher's comments linked to the entry (spec 011 FR-011); dates only. A due-date or exam event's description cites each (plan, «Re-checked before slice 1») |
 
 ## Session and Timetable (configuration)
 

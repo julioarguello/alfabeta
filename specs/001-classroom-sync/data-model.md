@@ -217,6 +217,8 @@ Contract: [agenda.schema.json](contracts/agenda.schema.json).
 | `declared` (spec 007, not built yet) | boolean | `true` if the family declared the exam; its `item` is `declared-<n>`, and its `classroom_link` and `folder` are empty until the teacher's post matches it ([data model](../007-family-declared-exams/data-model.md)) |
 | `classroom_link` | URL | Without `/u/<n>` (the index is not stable); the readable agenda says to open it with the school account. An announcement, and an exam detected from one, links to its class's stream: no page of a single post was measured |
 | `folder` | relative path or empty | The folder all the item's replicas share (what the student turned in counts from its assignment's folder); a detected exam takes its origin's. Empty if the item has no replica |
+| `posted` | date | The item's posting date; a detected exam takes its origin's (spec 003 research R1; `version` 2) |
+| `cited` | list of dates | The days of the teacher's comments linked to the entry (spec 011 FR-011, plan D11): dates only, never a word, a name or initials. The calendar cites them (spec 003 plan, «Re-checked before slice 1») |
 
 ## Run (in `data/log.jsonl`)
 

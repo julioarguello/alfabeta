@@ -370,6 +370,7 @@ class AgendaEntry:
     title: str
     date: dt.datetime | dt.date | None
     classroom_link: str
+    posted: dt.date  # the item's posting date; a detected exam's origin's (spec 003 research R1)
     status: ItemStatus | None = None
     detected: bool = False
     origin: str | None = None

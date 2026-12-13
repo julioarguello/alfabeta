@@ -13,7 +13,7 @@ that family's accounts.
 | Permission | What alfabeta does with it |
 |---|---|
 | See your email address (`openid`, `email`) | Checks, on the family's Mac, that the account that signed in is the one the family configured. The address is never printed, logged or sent anywhere |
-| View and edit events on your calendars (`calendar.events`) | Creates and updates events in the family calendar (due dates, exams, material the school posted), with reminders that ring for the account that signed in |
+| View and edit events on your calendars (`calendar.events`) | Creates and updates events in the family calendar (due dates, exams, material the school posted), with reminders that ring for the account that signed in. It lists only the events it wrote itself, marked with a private property, and never changes or deletes an event the family added. The one deletion it makes is on the family's reviewed command: the old all-day copies of its own events that an earlier connector wrote |
 | See, edit, create and delete your Google Drive files (`drive`) | Uploads the student's study material into the `alfabeta` folder of that Drive and checks each file arrived. alfabeta's own code refuses any read or write outside that folder |
 
 ## Where the data goes
@@ -51,7 +51,9 @@ alfabeta es una herramienta que una familia ejecuta en su propio Mac. No hay ser
 detrás. Su aplicación de Google pide tres cosas:
 
 - ver la dirección de la cuenta, solo para comprobar que se ha vinculado la cuenta correcta;
-- crear y modificar eventos del calendario familiar, con sus avisos;
+- crear y modificar eventos del calendario familiar, con sus avisos; solo toca los eventos que escribió
+  él mismo, y solo borra, cuando la familia lo ordena tras revisarlo, las copias antiguas de día completo
+  que dejó un conector anterior;
 - escribir el material de estudio en la carpeta `alfabeta` de Drive, y nunca fuera de ella.
 
 Los datos van solo del Mac de la familia a sus propias cuentas de Google. La autorización se
